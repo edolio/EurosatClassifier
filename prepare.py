@@ -44,7 +44,12 @@ def data_root():
 def save_data_root(folder):
     """Make folder the default dataset folder (stored in config.toml)."""
     # as_posix + JSON quoting gives a valid TOML string for any path, backslashes and quotes included
-    CONFIG_FILE.write_text(f"data_dir = {json.dumps(Path(folder).resolve().as_posix())}\n", encoding="utf-8")
+    line = f"data_dir = {json.dumps(Path(folder).resolve().as_posix())}\n"
+    try:  # keep the other settings (e.g. ohsome_api_key)
+        others = [l for l in CONFIG_FILE.read_text(encoding="utf-8").splitlines(True) if not l.startswith("data_dir")]
+    except FileNotFoundError:
+        others = []
+    CONFIG_FILE.write_text(line + "".join(others), encoding="utf-8")
 
 
 DATA_ROOT = data_root()  # read once per script run; the web app calls data_root() on every request

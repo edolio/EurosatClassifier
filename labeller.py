@@ -1,4 +1,4 @@
-"""Background labelling job for the web app's Label page: train_labelled.label with the browser as labeller.
+"""Background labelling job for the web app's Label page: label_windows.label with the browser as labeller.
 
 One job at a time runs in a thread. When the labelling loop asks about a window, the question waits in
 STATE["question"] until the page posts an answer to /label/answer.
@@ -14,7 +14,7 @@ import numpy as np
 import tifffile
 from PIL import Image
 
-import train_labelled as T
+import label_windows as T
 
 STATE = {"running": False}
 _answered = threading.Event()

@@ -12,3 +12,11 @@ dependencies = [
     "scikit-learn>=1.9.1",
     "tifffile>=2026.11.16",
 ]
+
+[dependency-groups]
+roads = [
+    "pyarrow>=26.0.1",
+    "pyproj>=3.8.0",
+    "shapely>=2.2.0",
+    "torch>=2.15.0",
+]
