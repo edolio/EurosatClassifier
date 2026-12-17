@@ -34,11 +34,14 @@ land cover of a 160 m window, so the road U-Net (approach 3) draws roads instead
 | `train_labelled.py` | Approach 2, training (after `grid_search_labelled.py`): trains the final labelled window model, prints per-window results, saves `labelled_results.png` and `models/labelled_window_model.joblib`; holds `predict_windows`, used by the web app |
 | `road_masks.py` | Approach 3, step 1: draws the OpenStreetMap roads (as mapped in mid-2017) of every tile into a 64×64 mask, writes `ProcessedData4Train/road_masks.npz` and `road_masks.png` |
 | `train_roads.py` | Approach 3, step 2: trains the road U-Net, prints per-pixel results, saves `road_results.png` and `models/road_unet.pt`; holds `predict_roads` |
-| `app.py` | Local web app. **Classify**: upload an image, see the whole-image prediction and the window map. **Train & validate**: train or cross-validate whole-image models from the browser. **Label windows**: label windows for approach 2 |
+| `app.py` | Local web app. **Classify**: upload an image, see the whole-image prediction and the window map. **Train & validate**: train or cross-validate whole-image models from the browser. **Label windows**: label windows for approach 2. **How it works**: the theory of the data, the preprocessing and the three approaches, with interactive figures |
+| `theory.py` | Text, diagrams and scripts of the **How it works** page |
+| `theory_assets.py` | Makes that page's figures and numbers (`static/theory/`) from the dataset and the shipped models: `uv run --group roads theory_assets.py` |
 | `labeller.py` | Background labelling job used by the Label windows page: runs `label_windows.py` with the browser as labeller |
 | `trainer.py` | Background training/validation job used by the Train & validate page, for all three approaches; saves models to `models/` |
 | `test_pipeline.py` | Quick end-to-end check of the whole-image steps on 30% of the data, plus the window features for approach 2; data and plots in `test_out/`, model as `models/test_model.joblib` |
 | `smoke_test.py` | Fast check without the dataset: starts the app, loads both models, classifies a fake image. Run by GitHub Actions (`.github/workflows/ci.yml`) on every pull request into `main` |
+| `samples/` | 30 sample tiles, 3 per class, for trying the app without the dataset: click one under *Or try a sample tile* on the Classify page. Real EuroSAT tiles from outside the 30% sample, so no shipped model trained or was tested on them; chosen at the 40th, 65th and 90th percentile of the whole-image model's confidence in their true class (typical tiles, not only easy ones). EuroSAT, Helber et al., [MIT license](https://zenodo.org/records/7711810) |
 | `ProcessedData4Train/` | Training data kept in git: whole-image features, window labels and your labels (see *Training data* below) |
 | `Dockerfile`, `.dockerignore`, `.github/workflows/docker.yml` | Docker image of the app, built on pull requests and published to GitHub Container Registry on every merge into `main` (see *Run with Docker*) |
 | `pyproject.toml`, `uv.lock`, `.python-version` | Python version and exact package versions for uv |
@@ -87,25 +90,32 @@ some 13-band `.tif` images from it to try the classifier.
 
 ## Run with Docker (no Python setup)
 
-Every merge into `main` builds a Docker image with the app and both shipped models and publishes it
+Every merge into `main` builds a Docker image with the app and the three shipped models (road layer included) and publishes it
 to GitHub Container Registry. With [Docker](https://docs.docker.com/get-docker/) installed, one
 command starts the app:
 ```
 docker run --rm -p 5000:5000 ghcr.io/edolio/eurosatclassifier:latest
 ```
-Then open <http://localhost:5000> and upload a 13-band EuroSAT `.tif`. Stop it with Ctrl+C.
+Then open <http://localhost:5000> and click a sample tile, or upload a 13-band EuroSAT `.tif`. Stop it with Ctrl+C.
 
 The image holds no dataset. To train or label, mount the EuroSAT_MS folder at
 `/app/data/EuroSAT_MS` (the app's default dataset folder):
 ```
 docker run --rm -p 5000:5000 -v "D:\path\to\EuroSAT_MS:/app/data/EuroSAT_MS" ghcr.io/edolio/eurosatclassifier:latest
 ```
+**Hosting it publicly:** start the container with `-e HOSTED_DEMO=1`. The app then shows only Classify
+and How it works; Train & validate and Label windows are replaced by a page telling visitors to clone
+the repository and run the app locally (their routes answer 403). Without the variable, as above,
+everything is available.
+
 Anything the container writes (new models, labels) disappears when it stops. To keep it, also mount
 your own copies of `models/` and `ProcessedData4Train/`, for example from a clone of this repo:
 `-v "${PWD}\models:/app/models" -v "${PWD}\ProcessedData4Train:/app/ProcessedData4Train"`.
 A mounted folder replaces the one in the image, so mount folders that already hold the models.
 
-How it is built: `Dockerfile` (Python 3.12 slim + the exact packages in `uv.lock`) and
+How it is built: `Dockerfile` (Python 3.12 slim + the exact packages in `uv.lock`, plus the CPU-only
+build of the locked PyTorch version for the road layer, which keeps the image about a third the size of
+PyPI's CUDA build) and
 `.github/workflows/docker.yml`. Pull requests build the image and run `smoke_test.py` inside it;
 merges into `main` also push `:latest` and `:sha-<commit>`. The image is published as a private
 package the first time; to let anyone run it, set it to public once on GitHub: your profile →
@@ -264,8 +274,8 @@ uv sync --group roads
 uv run --group roads road_masks.py
 uv run --group roads train_roads.py
 ```
-The `roads` group adds PyTorch, pyproj, pyarrow and shapely. They are needed only here, so the web
-app, Docker image and CI do not install them.
+The `roads` group adds PyTorch, pyproj, pyarrow and shapely. The web app needs only PyTorch, for the
+road layer: the Docker image installs its CPU-only build, and CI leaves the group out.
 
 EuroSAT has no road labels, but every tile is a GeoTIFF that knows where it is: its UTM zone,
 corner and 10 m pixel size are in its tags. `road_masks.py` asks the
@@ -320,7 +330,7 @@ heat table of label changes, your labels) and the `window_labels.png` sample fig
 ```
 uv run app.py
 ```
-Then open <http://127.0.0.1:5000> and upload a `.tif` from `data/EuroSAT_MS`. The top of the
+Then open <http://127.0.0.1:5000> and upload a `.tif` from `data/EuroSAT_MS`, or click one of the sample tiles below the upload button. The top of the
 page shows the whole-image prediction. Below it is the window map: each coloured square is one
 window's class (hover for its confidence; a square split along the diagonal has two likely classes:
 top under 60% and runner-up at least 25%, both shown on hover), with window counts per class and the averaged
@@ -329,8 +339,8 @@ prediction. If the road model is available, its roads are drawn in translucent r
 
 The app loads `models/model.joblib` and, for windows, `models/labelled_window_model.joblib` by
 default, plus `models/road_unet.pt` when PyTorch is installed. Start it with
-`uv run --group roads app.py` to get the road layer; plain `uv run app.py` (and the Docker image)
-leave PyTorch out, and the road block then says how to add it. If a model is missing, its section
+`uv run --group roads app.py` to get the road layer (the Docker image has it too); plain `uv run app.py`
+leaves PyTorch out, and the road block then says how to add it. If a model is missing, its section
 shows how to build one. To start with other models,
 give their names (files in `models/`), for example the quick-check whole-image model:
 ```

@@ -27,3 +27,9 @@ config.toml
 .impeccable/
 # Overpass answers cached by road_masks.py (rebuilt on demand)
 osm_cache/
+
+# Figures of the How it works page (made by theory_assets.py)
+!static/theory/*.png
+
+# Sample tiles for the Classify page (outside the training sample)
+!samples/*.tif

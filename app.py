@@ -30,6 +30,7 @@ matplotlib.use("Agg")  # labelling runs in a thread: its figures are saved, neve
 
 import labeller
 import label_windows as labelling
+import theory
 import trainer
 from prepare import B, BANDS, PROCESSED_DIR, PROJECT_DIR, data_root, features, features_batch, find_root, model_file, save_data_root
 from train_labelled import predict_windows
@@ -82,7 +83,7 @@ for kind, path in (("image", MODEL_PATH), ("window", WINDOW_PATH)):
         print(f"No {kind} model at {path}; train one on the Train & validate page.")
 N_FEATURES = len(BANDS) * 5 + 4 * 2  # 5 statistics per band + mean/std of 4 indices
 
-# Optional road U-Net: needs PyTorch (uv sync --group roads), which the Docker image and CI leave out.
+# Optional road U-Net: needs PyTorch (uv sync --group roads; the Docker image has the CPU build). CI leaves it out.
 try:
     import torch
     from train_roads import predict_roads
@@ -132,6 +133,23 @@ CLASSES = {
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024  # EuroSAT tiles are ~110 KB
+
+# Public demo (set HOSTED_DEMO=1 where the app is hosted): only Classify and How it works. Training,
+# labelling and the dataset folder setting change shared state and need the dataset, so they run locally.
+HOSTED = os.environ.get("HOSTED_DEMO") == "1"
+REPO_URL = "https://github.com/edolio/EurosatClassifier"
+LOCAL_ONLY = ("/train", "/label", "/settings/")
+
+
+@app.context_processor
+def hosted_flag():
+    return {"hosted": HOSTED, "repo_url": REPO_URL}
+
+
+@app.before_request
+def local_only():
+    if HOSTED and request.path.startswith(LOCAL_ONLY):
+        return render_template_string(LOCAL_PAGE, page="local"), 403
 
 
 def read_image(data):
@@ -249,8 +267,23 @@ def page(result=None, error=None, wres=None, rres=None):
                                   models=list_models(), active=ACTIVE, models_dir=MODELS_DIR,
                                   geo=result.get("geo") if result else None,
                                   ticks=max(1, result["shape"][1] // step) if result else 8, scale=scale,
-                                  mixed_top=MIXED_TOP, mixed_second=MIXED_SECOND)
+                                  mixed_top=MIXED_TOP, mixed_second=MIXED_SECOND, samples=SAMPLES)
 
+
+SAMPLES_DIR = PROJECT_DIR / "samples"  # real EuroSAT tiles outside the 30% sample: no shipped model saw them
+
+
+def thumb(img):
+    """Small true-colour PNG data URI (one pixel per tile pixel; CSS enlarges it)."""
+    buf = io.BytesIO()
+    Image.fromarray((labelling.stretch(img) * 255).astype(np.uint8)).save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+SAMPLES = {}  # class -> [{"name", "thumb"}], for the sample picker on the Classify page
+for _f in sorted(SAMPLES_DIR.glob("*.tif")):
+    SAMPLES.setdefault(_f.stem.rsplit("_", 1)[0], []).append({"name": _f.name, "thumb": thumb(tifffile.imread(_f))})
+SAMPLES = {c: SAMPLES[c] for c in CLASSES if c in SAMPLES}  # class order as everywhere else
 
 TILES = {}  # browser id (cookie) -> (file name, bytes) of its last tile, so it survives changing page
 MAX_TILES = 50  # oldest dropped first; tiles are ~110 KB
@@ -283,15 +316,28 @@ def index():
         read_image(data)  # keep only tiles that can be classified
     except ValueError as e:
         return page(error=str(e))
-    resp = app.make_response(classify(file.filename, data))
+    return remember(app.make_response(classify(file.filename, data)), file.filename, data)
+
+
+def remember(resp, name, data):
+    """Keep a readable tile for this browser (cookie), so it survives changing page; returns resp."""
+    tile_id = request.cookies.get("tile")
     if tile_id not in TILES:
         tile_id = secrets.token_urlsafe(16)
         resp.set_cookie("tile", tile_id, httponly=True, samesite="Lax")
     TILES.pop(tile_id, None)
-    TILES[tile_id] = (file.filename, data)  # re-inserted: dict order = least recently uploaded first
+    TILES[tile_id] = (name, data)  # re-inserted: dict order = least recently uploaded first
     while len(TILES) > MAX_TILES:
         TILES.pop(next(iter(TILES)))
     return resp
+
+
+@app.post("/sample")
+def sample():
+    name = request.form.get("name", "")
+    if not any(name == s["name"] for group in SAMPLES.values() for s in group):  # only listed files: no paths
+        return page(error="Unknown sample tile."), 400
+    return remember(redirect("/"), name, (SAMPLES_DIR / name).read_bytes())  # GET / classifies it: reload-safe URL
 
 
 @app.errorhandler(413)
@@ -490,6 +536,11 @@ def label_page():
                                   classes=[c for c in CLASSES if c not in labelling.EXCLUDED], colors=COLORS, water=WATER, project=PROJECT_DIR)
 
 
+@app.route("/theory")
+def theory_page():
+    return render_template_string(THEORY_PAGE, page="theory", colors=COLORS, water=WATER, **(theory.context(COLORS) or {"d": None}))
+
+
 @app.post("/label/start")
 def label_start():
     f = request.form
@@ -574,8 +625,8 @@ code{font:13px/1.4 ui-monospace,Consolas,monospace;color:var(--ink);background:v
 .top{display:flex;align-items:center;gap:32px;padding:0 40px;min-height:60px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
 .mark{font:700 15px/1 var(--narrow);letter-spacing:.06em;text-transform:uppercase;text-decoration:none;color:var(--ink);padding:20px 0}
 .mark span{color:var(--purple);margin:0 .35em}
-.top nav{display:flex;gap:24px;align-self:stretch}
-.top nav a{display:flex;align-items:center;color:var(--collar);text-decoration:none;font-weight:500;box-shadow:inset 0 0 0 transparent;transition:box-shadow .2s,color .2s}
+.top nav{display:flex;gap:24px;align-self:stretch;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.top nav a{display:flex;align-items:center;white-space:nowrap;color:var(--collar);text-decoration:none;font-weight:500;box-shadow:inset 0 0 0 transparent;transition:box-shadow .2s,color .2s}
 .top nav a:hover{color:var(--ink)}.top nav a[aria-current]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--purple)}
 .models{margin-left:auto;display:flex;gap:18px;flex-wrap:wrap;padding:10px 0}
 .models label{display:flex;align-items:center;gap:8px}
@@ -602,7 +653,7 @@ td.num,th.num{text-align:right;padding-left:12px;white-space:nowrap}
 
 TOP = """<header class="top">
 <a class="mark" href="/">EuroSAT<span>/</span>land cover</a>
-<nav aria-label="Pages"><a href="/"{% if page == 'classify' %} aria-current="page"{% endif %}>Classify</a><a href="/train"{% if page == 'train' %} aria-current="page"{% endif %}>Train &amp; validate</a><a href="/label"{% if page == 'label' %} aria-current="page"{% endif %}>Label windows</a></nav>
+<nav aria-label="Pages"><a href="/"{% if page == 'classify' %} aria-current="page"{% endif %}>Classify</a>{% if hosted %}<a href="/train"{% if page == 'local' %} aria-current="page"{% endif %}>Train &amp; label</a>{% else %}<a href="/train"{% if page == 'train' %} aria-current="page"{% endif %}>Train &amp; validate</a><a href="/label"{% if page == 'label' %} aria-current="page"{% endif %}>Label windows</a>{% endif %}<a href="/theory"{% if page == 'theory' %} aria-current="page"{% endif %}>How it works</a></nav>
 {% if page == 'classify' %}<form method="post" action="/models/select" class="models" aria-label="Models in use">
 <label class="caps" for="m_image">Whole image</label>
 <select id="m_image" name="image" onchange="this.form.submit()">
@@ -643,6 +694,15 @@ background-image:linear-gradient(var(--rule2) 1px,transparent 1px),linear-gradie
 .upload input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .upload input[type=file]:focus-visible+label{outline:2px solid var(--purple);outline-offset:2px}
 .upload .err{flex-basis:100%;margin-top:4px}
+.samples{margin-top:34px;padding-top:22px;border-top:1px solid var(--rule2)}
+.samples>p{margin-top:6px}
+.sgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 28px;margin-top:16px;max-width:610px}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,40px);gap:6px;align-items:center}
+.sname{display:flex;align-items:center;font-size:var(--s-small)}
+.sbtn{padding:0;border:1px solid var(--rule);border-radius:2px;background:none;cursor:pointer;width:40px;height:40px;transition:border-color .15s,transform .15s}
+.sbtn img{display:block;width:100%;height:100%;image-rendering:pixelated}
+.sbtn:hover{border-color:var(--collar);transform:translateY(-1px)}
+.sbtn[aria-current]{border-color:var(--purple);outline:1px solid var(--purple)}
 .toggle{display:flex;align-items:center;gap:8px;margin-top:16px;font-size:var(--s-small);color:var(--collar);cursor:pointer;width:max-content}
 .cell{position:absolute;opacity:.58;box-shadow:inset 0 0 0 .5px rgba(14,21,19,.75);transition:opacity .2s;animation:survey .9s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i) * 9ms)}
 @keyframes survey{from{opacity:.3}}
@@ -673,13 +733,14 @@ summary::before{content:"";width:0;height:0;border:4px solid transparent;border-
 .lower{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px 48px;padding:40px}
 .lower h2{margin-bottom:14px}.lower p{max-width:65ch}.lower p+p{margin-top:12px;color:var(--collar)}
 .lower td:first-child{color:var(--collar);padding-right:12px}
+.lower td.num{white-space:normal;overflow-wrap:anywhere}  /* long values (model names, notes) wrap inside their column */
 .legend{grid-column:1/-1}.legend dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 40px;margin:0}
 .legend div{padding:9px 0;border-bottom:1px solid var(--rule2)}
 .legend dt{font-weight:600}.legend dd{margin:2px 0 0 21px;color:var(--collar);font-size:var(--s-small)}
 @media (max-width:1180px){.classify{grid-template-columns:1fr}.sheet{border-right:0;border-bottom:1px solid var(--rule)}.lower{grid-template-columns:1fr 1fr}}
 @media (max-width:760px){.top{padding:0 16px;gap:4px 24px}.models{margin-left:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;width:100%}.models select{max-width:none;width:100%}
 .sheet{display:flex;flex-direction:column}.sheet>h1{order:-2}.sheet:not(.has-result) .upload{order:-1;margin:0 0 20px}.sheet,.answers,.lower{padding:28px 16px}
-.answers{grid-template-columns:1fr}.lower{grid-template-columns:1fr}.collar{padding-right:22px;padding-top:34px}
+.samples{order:5}.sgrid{grid-template-columns:minmax(0,1fr)}.srow{grid-template-columns:minmax(0,1fr) repeat(3,44px)}.sbtn{width:44px;height:44px}.answers{grid-template-columns:1fr}.lower{grid-template-columns:minmax(0,1fr)}.lower td.num{white-space:normal;overflow-wrap:anywhere}.collar{padding-right:22px;padding-top:34px}
 .collar{padding-right:22px}.has-result .imprint{order:3;margin-top:18px}.coord.rt,.coord.rb{display:none}.coord.tr{top:16px}.coord.tl{top:0}.north{display:none}}
 </style></head><body>
 """ + TOP + """
@@ -716,6 +777,12 @@ aria-label="Block row {{ c.row + 1 }}, column {{ c.col + 1 }}: {{ c.cls }}, {{ '
 <noscript><button class="btn ghost" type="submit">Classify</button></noscript>
 {% if error %}<p class="err small" role="alert">{{ error }}</p>{% endif %}
 </form>
+{% if samples %}<form class="samples" method="post" action="/sample" aria-labelledby="samples-title">
+<h2 class="caps" id="samples-title">Or try a sample tile</h2>
+<p class="muted small">Real EuroSAT tiles that no model here was trained or tested on. Click one to classify it.</p>
+<div class="sgrid">{% for c, tiles in samples.items() %}<div class="srow"><span class="sname"><i class="sw" style="background:{{ colors[c] }}"></i><span>{% if c in water %}<span class="water">{{ c }}</span>{% else %}{{ c|replace("Vegetation", "<wbr>Vegetation")|safe }}{% endif %}</span></span>
+{% for s in tiles %}<button type="submit" name="name" value="{{ s.name }}" class="sbtn"{% if result and result.name == s.name %} aria-current="true"{% endif %} title="{{ s.name }}" aria-label="Classify {{ s.name }}"><img src="{{ s.thumb }}" alt="" width="64" height="64"></button>{% endfor %}</div>{% endfor %}</div>
+</form>{% endif %}
 </section>
 
 <section class="answers" aria-label="Results">
@@ -1023,6 +1090,35 @@ poll();
 </body></html>"""
 
 
+
+LOCAL_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EuroSAT land cover · Train &amp; label</title>""" + CSS + """<style>
+.local{max-width:760px;padding:36px 40px 80px}
+.local h1{font:700 26px/1.15 var(--narrow);margin-bottom:14px}
+.local p{max-width:68ch;margin-top:12px}.local h2{margin-top:30px}
+.local pre{margin:12px 0 0;padding:14px 16px;background:var(--sheet);border:1px solid var(--rule);border-radius:4px;overflow-x:auto;font:13px/1.6 ui-monospace,Consolas,monospace}
+@media (max-width:760px){.top{padding:0 16px;gap:4px 24px}.local{padding:28px 16px 64px}}
+</style></head><body>
+""" + TOP + """
+<main class="local">
+<h1>Training and labelling run on your computer</h1>
+<p>This hosted demo classifies tiles only: upload a tile or pick a sample on <a href="/">Classify</a>, and read how the models work on <a href="/theory">How it works</a>.</p>
+<p>To train your own models, cross-validate them, or label windows, clone the repository and run the app locally. These pages need the EuroSAT dataset (2 GB) and can run for hours, so they are not part of the hosted demo.</p>
+<h2 class="caps">Run it locally</h2>
+<pre><code>git clone {{ repo_url }}.git
+cd EurosatClassifier
+uv sync --group roads
+uv run --group roads app.py</code></pre>
+<p>Then open <code>http://127.0.0.1:5000</code>. The <a href="{{ repo_url }}#setup">README</a> explains how to install uv and where to put the dataset.</p>
+</main>
+</body></html>"""
+
+THEORY_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EuroSAT land cover · How it works</title>""" + CSS + theory.STYLE + """</head><body>
+""" + TOP + theory.BODY + """
+</body></html>"""
 
 LABEL_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
