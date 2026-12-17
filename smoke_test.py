@@ -36,4 +36,12 @@ assert any(c in html for c in app.CLASSES), "no land-cover class in the predicti
 r = client.post("/", data={"image": (io.BytesIO(b"hello"), "x.tif")}, content_type="multipart/form-data")
 assert r.status_code == 200 and "not a readable TIFF" in r.get_data(as_text=True), "bad file not handled"
 
+# Sample tiles: one click classifies a shipped tile; unknown names are refused.
+assert len(app.SAMPLES) == len(app.CLASSES), f"sample tiles missing in {app.SAMPLES_DIR}"
+name = app.SAMPLES["River"][0]["name"]
+r = client.post("/sample", data={"name": name})
+assert r.status_code == 302, f"POST /sample returned {r.status_code}"
+assert name in client.get("/").get_data(as_text=True), "the sample tile was not classified"
+assert client.post("/sample", data={"name": "../app.py"}).status_code == 400, "unknown sample accepted"
+
 print("Smoke test passed.")

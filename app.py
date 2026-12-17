@@ -250,8 +250,23 @@ def page(result=None, error=None, wres=None, rres=None):
                                   models=list_models(), active=ACTIVE, models_dir=MODELS_DIR,
                                   geo=result.get("geo") if result else None,
                                   ticks=max(1, result["shape"][1] // step) if result else 8, scale=scale,
-                                  mixed_top=MIXED_TOP, mixed_second=MIXED_SECOND)
+                                  mixed_top=MIXED_TOP, mixed_second=MIXED_SECOND, samples=SAMPLES)
 
+
+SAMPLES_DIR = PROJECT_DIR / "samples"  # real EuroSAT tiles outside the 30% sample: no shipped model saw them
+
+
+def thumb(img):
+    """Small true-colour PNG data URI (one pixel per tile pixel; CSS enlarges it)."""
+    buf = io.BytesIO()
+    Image.fromarray((labelling.stretch(img) * 255).astype(np.uint8)).save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+SAMPLES = {}  # class -> [{"name", "thumb"}], for the sample picker on the Classify page
+for _f in sorted(SAMPLES_DIR.glob("*.tif")):
+    SAMPLES.setdefault(_f.stem.rsplit("_", 1)[0], []).append({"name": _f.name, "thumb": thumb(tifffile.imread(_f))})
+SAMPLES = {c: SAMPLES[c] for c in CLASSES if c in SAMPLES}  # class order as everywhere else
 
 TILES = {}  # browser id (cookie) -> (file name, bytes) of its last tile, so it survives changing page
 MAX_TILES = 50  # oldest dropped first; tiles are ~110 KB
@@ -284,15 +299,28 @@ def index():
         read_image(data)  # keep only tiles that can be classified
     except ValueError as e:
         return page(error=str(e))
-    resp = app.make_response(classify(file.filename, data))
+    return remember(app.make_response(classify(file.filename, data)), file.filename, data)
+
+
+def remember(resp, name, data):
+    """Keep a readable tile for this browser (cookie), so it survives changing page; returns resp."""
+    tile_id = request.cookies.get("tile")
     if tile_id not in TILES:
         tile_id = secrets.token_urlsafe(16)
         resp.set_cookie("tile", tile_id, httponly=True, samesite="Lax")
     TILES.pop(tile_id, None)
-    TILES[tile_id] = (file.filename, data)  # re-inserted: dict order = least recently uploaded first
+    TILES[tile_id] = (name, data)  # re-inserted: dict order = least recently uploaded first
     while len(TILES) > MAX_TILES:
         TILES.pop(next(iter(TILES)))
     return resp
+
+
+@app.post("/sample")
+def sample():
+    name = request.form.get("name", "")
+    if not any(name == s["name"] for group in SAMPLES.values() for s in group):  # only listed files: no paths
+        return page(error="Unknown sample tile."), 400
+    return remember(redirect("/"), name, (SAMPLES_DIR / name).read_bytes())  # GET / classifies it: reload-safe URL
 
 
 @app.errorhandler(413)
@@ -649,6 +677,15 @@ background-image:linear-gradient(var(--rule2) 1px,transparent 1px),linear-gradie
 .upload input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .upload input[type=file]:focus-visible+label{outline:2px solid var(--purple);outline-offset:2px}
 .upload .err{flex-basis:100%;margin-top:4px}
+.samples{margin-top:34px;padding-top:22px;border-top:1px solid var(--rule2)}
+.samples>p{margin-top:6px}
+.sgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 28px;margin-top:16px;max-width:610px}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,40px);gap:6px;align-items:center}
+.sname{display:flex;align-items:center;font-size:var(--s-small)}
+.sbtn{padding:0;border:1px solid var(--rule);border-radius:2px;background:none;cursor:pointer;width:40px;height:40px;transition:border-color .15s,transform .15s}
+.sbtn img{display:block;width:100%;height:100%;image-rendering:pixelated}
+.sbtn:hover{border-color:var(--collar);transform:translateY(-1px)}
+.sbtn[aria-current]{border-color:var(--purple);outline:1px solid var(--purple)}
 .toggle{display:flex;align-items:center;gap:8px;margin-top:16px;font-size:var(--s-small);color:var(--collar);cursor:pointer;width:max-content}
 .cell{position:absolute;opacity:.58;box-shadow:inset 0 0 0 .5px rgba(14,21,19,.75);transition:opacity .2s;animation:survey .9s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i) * 9ms)}
 @keyframes survey{from{opacity:.3}}
@@ -679,13 +716,14 @@ summary::before{content:"";width:0;height:0;border:4px solid transparent;border-
 .lower{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px 48px;padding:40px}
 .lower h2{margin-bottom:14px}.lower p{max-width:65ch}.lower p+p{margin-top:12px;color:var(--collar)}
 .lower td:first-child{color:var(--collar);padding-right:12px}
+.lower td.num{white-space:normal;overflow-wrap:anywhere}  /* long values (model names, notes) wrap inside their column */
 .legend{grid-column:1/-1}.legend dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 40px;margin:0}
 .legend div{padding:9px 0;border-bottom:1px solid var(--rule2)}
 .legend dt{font-weight:600}.legend dd{margin:2px 0 0 21px;color:var(--collar);font-size:var(--s-small)}
 @media (max-width:1180px){.classify{grid-template-columns:1fr}.sheet{border-right:0;border-bottom:1px solid var(--rule)}.lower{grid-template-columns:1fr 1fr}}
 @media (max-width:760px){.top{padding:0 16px;gap:4px 24px}.models{margin-left:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;width:100%}.models select{max-width:none;width:100%}
 .sheet{display:flex;flex-direction:column}.sheet>h1{order:-2}.sheet:not(.has-result) .upload{order:-1;margin:0 0 20px}.sheet,.answers,.lower{padding:28px 16px}
-.answers{grid-template-columns:1fr}.lower{grid-template-columns:minmax(0,1fr)}.lower td.num{white-space:normal;overflow-wrap:anywhere}.collar{padding-right:22px;padding-top:34px}
+.samples{order:5}.sgrid{grid-template-columns:minmax(0,1fr)}.srow{grid-template-columns:minmax(0,1fr) repeat(3,44px)}.sbtn{width:44px;height:44px}.answers{grid-template-columns:1fr}.lower{grid-template-columns:minmax(0,1fr)}.lower td.num{white-space:normal;overflow-wrap:anywhere}.collar{padding-right:22px;padding-top:34px}
 .collar{padding-right:22px}.has-result .imprint{order:3;margin-top:18px}.coord.rt,.coord.rb{display:none}.coord.tr{top:16px}.coord.tl{top:0}.north{display:none}}
 </style></head><body>
 """ + TOP + """
@@ -722,6 +760,12 @@ aria-label="Block row {{ c.row + 1 }}, column {{ c.col + 1 }}: {{ c.cls }}, {{ '
 <noscript><button class="btn ghost" type="submit">Classify</button></noscript>
 {% if error %}<p class="err small" role="alert">{{ error }}</p>{% endif %}
 </form>
+{% if samples %}<form class="samples" method="post" action="/sample" aria-labelledby="samples-title">
+<h2 class="caps" id="samples-title">Or try a sample tile</h2>
+<p class="muted small">Real EuroSAT tiles that no model here was trained or tested on. Click one to classify it.</p>
+<div class="sgrid">{% for c, tiles in samples.items() %}<div class="srow"><span class="sname"><i class="sw" style="background:{{ colors[c] }}"></i><span>{% if c in water %}<span class="water">{{ c }}</span>{% else %}{{ c|replace("Vegetation", "<wbr>Vegetation")|safe }}{% endif %}</span></span>
+{% for s in tiles %}<button type="submit" name="name" value="{{ s.name }}" class="sbtn"{% if result and result.name == s.name %} aria-current="true"{% endif %} title="{{ s.name }}" aria-label="Classify {{ s.name }}"><img src="{{ s.thumb }}" alt="" width="64" height="64"></button>{% endfor %}</div>{% endfor %}</div>
+</form>{% endif %}
 </section>
 
 <section class="answers" aria-label="Results">

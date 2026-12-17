@@ -10,6 +10,7 @@ config.toml
 *.png
 !static/theory/*.png
 *.tif
+!samples/*.tif
 *.tiff
 *.zip
 window_features.csv

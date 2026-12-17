@@ -41,6 +41,7 @@ land cover of a 160 m window, so the road U-Net (approach 3) draws roads instead
 | `trainer.py` | Background training/validation job used by the Train & validate page, for all three approaches; saves models to `models/` |
 | `test_pipeline.py` | Quick end-to-end check of the whole-image steps on 30% of the data, plus the window features for approach 2; data and plots in `test_out/`, model as `models/test_model.joblib` |
 | `smoke_test.py` | Fast check without the dataset: starts the app, loads both models, classifies a fake image. Run by GitHub Actions (`.github/workflows/ci.yml`) on every pull request into `main` |
+| `samples/` | 30 sample tiles, 3 per class, for trying the app without the dataset: click one under *Or try a sample tile* on the Classify page. Real EuroSAT tiles from outside the 30% sample, so no shipped model trained or was tested on them; chosen at the 40th, 65th and 90th percentile of the whole-image model's confidence in their true class (typical tiles, not only easy ones). EuroSAT, Helber et al., [MIT license](https://zenodo.org/records/7711810) |
 | `ProcessedData4Train/` | Training data kept in git: whole-image features, window labels and your labels (see *Training data* below) |
 | `Dockerfile`, `.dockerignore`, `.github/workflows/docker.yml` | Docker image of the app, built on pull requests and published to GitHub Container Registry on every merge into `main` (see *Run with Docker*) |
 | `pyproject.toml`, `uv.lock`, `.python-version` | Python version and exact package versions for uv |
@@ -95,7 +96,7 @@ command starts the app:
 ```
 docker run --rm -p 5000:5000 ghcr.io/edolio/eurosatclassifier:latest
 ```
-Then open <http://localhost:5000> and upload a 13-band EuroSAT `.tif`. Stop it with Ctrl+C.
+Then open <http://localhost:5000> and click a sample tile, or upload a 13-band EuroSAT `.tif`. Stop it with Ctrl+C.
 
 The image holds no dataset. To train or label, mount the EuroSAT_MS folder at
 `/app/data/EuroSAT_MS` (the app's default dataset folder):
@@ -324,7 +325,7 @@ heat table of label changes, your labels) and the `window_labels.png` sample fig
 ```
 uv run app.py
 ```
-Then open <http://127.0.0.1:5000> and upload a `.tif` from `data/EuroSAT_MS`. The top of the
+Then open <http://127.0.0.1:5000> and upload a `.tif` from `data/EuroSAT_MS`, or click one of the sample tiles below the upload button. The top of the
 page shows the whole-image prediction. Below it is the window map: each coloured square is one
 window's class (hover for its confidence; a square split along the diagonal has two likely classes:
 top under 60% and runner-up at least 25%, both shown on hover), with window counts per class and the averaged
