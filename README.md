@@ -6,6 +6,11 @@ Classifies Sentinel-2 multispectral image patches from the
 Residential, River, SeaLake) with a scikit-learn Random Forest, and serves predictions
 through a small local web page.
 
+**Try it online: <https://eurosat-1011036200353.europe-west1.run.app>** — classify one of the
+sample tiles or upload your own 13-band EuroSAT `.tif`, and read *How it works*. The hosted demo
+only classifies; training and labelling run on your computer (see *Setup*). After a quiet spell
+the first page can take 20–40 s while the app starts.
+
 The project has two classification approaches. Both use the same 73 features (mean, standard
 deviation and 10th/50th/90th percentiles of every band, plus mean and spread of four spectral
 indices: NDVI, NDWI, NDBI, NDMI), computed over different areas:
