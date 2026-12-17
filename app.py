@@ -695,6 +695,8 @@ background-image:linear-gradient(var(--rule2) 1px,transparent 1px),linear-gradie
 .upload input[type=file]:focus-visible+label{outline:2px solid var(--purple);outline-offset:2px}
 .upload .err{flex-basis:100%;margin-top:4px}
 .samples{margin-top:34px;padding-top:22px;border-top:1px solid var(--rule2)}
+.answers>.samples{grid-column:1/-1;margin:0 0 12px;padding:0 0 30px;border-top:0;border-bottom:1px solid var(--rule2)}  /* before a tile: first thing beside the empty sheet */
+.answers>.samples h2{font:700 26px/1.15 var(--narrow);letter-spacing:0;text-transform:none;color:var(--ink);margin-bottom:10px}  /* same rank as the intro heading */
 .samples>p{margin-top:6px}
 .sgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 28px;margin-top:16px;max-width:610px}
 .srow{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,40px);gap:6px;align-items:center}
@@ -740,11 +742,17 @@ summary::before{content:"";width:0;height:0;border:4px solid transparent;border-
 @media (max-width:1180px){.classify{grid-template-columns:1fr}.sheet{border-right:0;border-bottom:1px solid var(--rule)}.lower{grid-template-columns:1fr 1fr}}
 @media (max-width:760px){.top{padding:0 16px;gap:4px 24px}.models{margin-left:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;width:100%}.models select{max-width:none;width:100%}
 .sheet{display:flex;flex-direction:column}.sheet>h1{order:-2}.sheet:not(.has-result) .upload{order:-1;margin:0 0 20px}.sheet,.answers,.lower{padding:28px 16px}
-.samples{order:5}.sgrid{grid-template-columns:minmax(0,1fr)}.srow{grid-template-columns:minmax(0,1fr) repeat(3,44px)}.sbtn{width:44px;height:44px}.answers{grid-template-columns:1fr}.lower{grid-template-columns:minmax(0,1fr)}.lower td.num{white-space:normal;overflow-wrap:anywhere}.collar{padding-right:22px;padding-top:34px}
+.sheet:not(.has-result) .collar{display:none}.sheet .samples{order:5}.sgrid{grid-template-columns:minmax(0,1fr)}.srow{grid-template-columns:minmax(0,1fr) repeat(3,44px)}.sbtn{width:44px;height:44px}.answers{grid-template-columns:1fr}.lower{grid-template-columns:minmax(0,1fr)}.lower td.num{white-space:normal;overflow-wrap:anywhere}.collar{padding-right:22px;padding-top:34px}
 .collar{padding-right:22px}.has-result .imprint{order:3;margin-top:18px}.coord.rt,.coord.rb{display:none}.coord.tr{top:16px}.coord.tl{top:0}.north{display:none}}
 </style></head><body>
 """ + TOP + """
 {% macro cname(c) %}{% if c in water %}<span class="water">{{ c }}</span>{% else %}{{ c }}{% endif %}{% endmacro %}
+{% macro picker(title, note) %}<form class="samples" method="post" action="/sample" aria-labelledby="samples-title">
+<h2 class="caps" id="samples-title">{{ title }}</h2>
+<p class="muted small">{{ note }}</p>
+<div class="sgrid">{% for c, tiles in samples.items() %}<div class="srow"><span class="sname"><i class="sw" style="background:{{ colors[c] }}"></i><span>{% if c in water %}<span class="water">{{ c }}</span>{% else %}{{ c|replace("Vegetation", "<wbr>Vegetation")|safe }}{% endif %}</span></span>
+{% for s in tiles %}<button type="submit" name="name" value="{{ s.name }}" class="sbtn"{% if result and result.name == s.name %} aria-current="true"{% endif %} title="{{ s.name }}" aria-label="Classify {{ s.name }}"><img src="{{ s.thumb }}" alt="" width="64" height="64"></button>{% endfor %}</div>{% endfor %}</div>
+</form>{% endmacro %}
 <main class="classify">
 <section class="sheet{% if result %} has-result{% endif %}" aria-labelledby="sheet-title">
 {% if result %}
@@ -767,8 +775,9 @@ aria-label="Block row {{ c.row + 1 }}, column {{ c.col + 1 }}: {{ c.cls }}, {{ '
 {% if wres and not wres.error %}<label class="toggle"><input type="checkbox" id="ov" checked> Show class map</label>{% endif %}
 {% if rres and rres.found %}<label class="toggle"><input type="checkbox" id="rd" checked> Show roads</label>{% endif %}
 {% else %}
+
 <h1 id="sheet-title">Classify a tile</h1>
-<div class="collar"><div class="tile empty"><b>No tile on the sheet</b><span class="small">Your tile appears here with its class map.</span></div></div>
+<div class="collar"><div class="tile empty"><b>No tile yet</b><span class="small">{% if samples %}Click a <a href="#samples-title">sample tile</a> to try the app, or choose{% else %}Choose{% endif %} your own 13-band tile below.<br>It appears here with its class map.</span></div></div>
 {% endif %}
 <form class="upload" method="post" enctype="multipart/form-data">
 <input id="image" type="file" name="image" accept=".tif,.tiff" required onchange="this.form.submit()">
@@ -777,12 +786,7 @@ aria-label="Block row {{ c.row + 1 }}, column {{ c.col + 1 }}: {{ c.cls }}, {{ '
 <noscript><button class="btn ghost" type="submit">Classify</button></noscript>
 {% if error %}<p class="err small" role="alert">{{ error }}</p>{% endif %}
 </form>
-{% if samples %}<form class="samples" method="post" action="/sample" aria-labelledby="samples-title">
-<h2 class="caps" id="samples-title">Or try a sample tile</h2>
-<p class="muted small">Real EuroSAT tiles that no model here was trained or tested on. Click one to classify it.</p>
-<div class="sgrid">{% for c, tiles in samples.items() %}<div class="srow"><span class="sname"><i class="sw" style="background:{{ colors[c] }}"></i><span>{% if c in water %}<span class="water">{{ c }}</span>{% else %}{{ c|replace("Vegetation", "<wbr>Vegetation")|safe }}{% endif %}</span></span>
-{% for s in tiles %}<button type="submit" name="name" value="{{ s.name }}" class="sbtn"{% if result and result.name == s.name %} aria-current="true"{% endif %} title="{{ s.name }}" aria-label="Classify {{ s.name }}"><img src="{{ s.thumb }}" alt="" width="64" height="64"></button>{% endfor %}</div>{% endfor %}</div>
-</form>{% endif %}
+{% if samples and result %}{{ picker("Try another sample", "Real EuroSAT tiles that no model here was trained or tested on.") }}{% endif %}
 </section>
 
 <section class="answers" aria-label="Results">
@@ -826,6 +830,7 @@ aria-label="Block row {{ c.row + 1 }}, column {{ c.col + 1 }}: {{ c.cls }}, {{ '
 {% elif result.label not in w.model.classes_|list %}The whole tile reads as <b>{{ result.label }}</b>, which is not a window class: the windows show the land around it (mostly <b>{{ wres.vote }}</b>){% if rres and rres.found %} and the road layer draws the road{% endif %}.
 {% else %}The approaches disagree: the whole tile reads as <b>{{ result.label }}</b>, while the averaged windows read as <b>{{ wres.vote }}</b>. The map shows where each class sits.{% endif %}</p>{% endif %}
 {% else %}
+{% if samples %}{{ picker("Start with a sample tile", "No tile at hand? Click any of these real EuroSAT tiles, three per class, to classify it. No model here was trained or tested on them.") }}{% endif %}
 <div class="intro"><h2>{{ "Three" if rb else "Two" }} models read every tile</h2>
 <p class="muted">One model names the land cover of the whole tile; another maps classes inside it, window by window{% if rb %}; a third marks the roads, pixel by pixel{% endif %}.</p></div>
 <div class="approach"><h3>1 · Whole image <span>· {{ b.name if b else "no model loaded" }}</span></h3>
