@@ -30,6 +30,7 @@ matplotlib.use("Agg")  # labelling runs in a thread: its figures are saved, neve
 
 import labeller
 import label_windows as labelling
+import theory
 import trainer
 from prepare import B, BANDS, PROCESSED_DIR, PROJECT_DIR, data_root, features, features_batch, find_root, model_file, save_data_root
 from train_labelled import predict_windows
@@ -490,6 +491,11 @@ def label_page():
                                   classes=[c for c in CLASSES if c not in labelling.EXCLUDED], colors=COLORS, water=WATER, project=PROJECT_DIR)
 
 
+@app.route("/theory")
+def theory_page():
+    return render_template_string(THEORY_PAGE, page="theory", colors=COLORS, water=WATER, **(theory.context(COLORS) or {"d": None}))
+
+
 @app.post("/label/start")
 def label_start():
     f = request.form
@@ -574,8 +580,8 @@ code{font:13px/1.4 ui-monospace,Consolas,monospace;color:var(--ink);background:v
 .top{display:flex;align-items:center;gap:32px;padding:0 40px;min-height:60px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
 .mark{font:700 15px/1 var(--narrow);letter-spacing:.06em;text-transform:uppercase;text-decoration:none;color:var(--ink);padding:20px 0}
 .mark span{color:var(--purple);margin:0 .35em}
-.top nav{display:flex;gap:24px;align-self:stretch}
-.top nav a{display:flex;align-items:center;color:var(--collar);text-decoration:none;font-weight:500;box-shadow:inset 0 0 0 transparent;transition:box-shadow .2s,color .2s}
+.top nav{display:flex;gap:24px;align-self:stretch;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.top nav a{display:flex;align-items:center;white-space:nowrap;color:var(--collar);text-decoration:none;font-weight:500;box-shadow:inset 0 0 0 transparent;transition:box-shadow .2s,color .2s}
 .top nav a:hover{color:var(--ink)}.top nav a[aria-current]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--purple)}
 .models{margin-left:auto;display:flex;gap:18px;flex-wrap:wrap;padding:10px 0}
 .models label{display:flex;align-items:center;gap:8px}
@@ -602,7 +608,7 @@ td.num,th.num{text-align:right;padding-left:12px;white-space:nowrap}
 
 TOP = """<header class="top">
 <a class="mark" href="/">EuroSAT<span>/</span>land cover</a>
-<nav aria-label="Pages"><a href="/"{% if page == 'classify' %} aria-current="page"{% endif %}>Classify</a><a href="/train"{% if page == 'train' %} aria-current="page"{% endif %}>Train &amp; validate</a><a href="/label"{% if page == 'label' %} aria-current="page"{% endif %}>Label windows</a></nav>
+<nav aria-label="Pages"><a href="/"{% if page == 'classify' %} aria-current="page"{% endif %}>Classify</a><a href="/train"{% if page == 'train' %} aria-current="page"{% endif %}>Train &amp; validate</a><a href="/label"{% if page == 'label' %} aria-current="page"{% endif %}>Label windows</a><a href="/theory"{% if page == 'theory' %} aria-current="page"{% endif %}>How it works</a></nav>
 {% if page == 'classify' %}<form method="post" action="/models/select" class="models" aria-label="Models in use">
 <label class="caps" for="m_image">Whole image</label>
 <select id="m_image" name="image" onchange="this.form.submit()">
@@ -679,7 +685,7 @@ summary::before{content:"";width:0;height:0;border:4px solid transparent;border-
 @media (max-width:1180px){.classify{grid-template-columns:1fr}.sheet{border-right:0;border-bottom:1px solid var(--rule)}.lower{grid-template-columns:1fr 1fr}}
 @media (max-width:760px){.top{padding:0 16px;gap:4px 24px}.models{margin-left:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;width:100%}.models select{max-width:none;width:100%}
 .sheet{display:flex;flex-direction:column}.sheet>h1{order:-2}.sheet:not(.has-result) .upload{order:-1;margin:0 0 20px}.sheet,.answers,.lower{padding:28px 16px}
-.answers{grid-template-columns:1fr}.lower{grid-template-columns:1fr}.collar{padding-right:22px;padding-top:34px}
+.answers{grid-template-columns:1fr}.lower{grid-template-columns:minmax(0,1fr)}.lower td.num{white-space:normal;overflow-wrap:anywhere}.collar{padding-right:22px;padding-top:34px}
 .collar{padding-right:22px}.has-result .imprint{order:3;margin-top:18px}.coord.rt,.coord.rb{display:none}.coord.tr{top:16px}.coord.tl{top:0}.north{display:none}}
 </style></head><body>
 """ + TOP + """
@@ -1023,6 +1029,12 @@ poll();
 </body></html>"""
 
 
+
+THEORY_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EuroSAT land cover · How it works</title>""" + CSS + theory.STYLE + """</head><body>
+""" + TOP + theory.BODY + """
+</body></html>"""
 
 LABEL_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

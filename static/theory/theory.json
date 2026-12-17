@@ -1,0 +1,734 @@
+{
+ "demo": "River_2031.tif",
+ "size": 16,
+ "samples": {
+  "AnnualCrop": 67,
+  "Forest": 23,
+  "HerbaceousVegetation": 45,
+  "Highway": 34,
+  "Industrial": 56,
+  "Pasture": 78,
+  "PermanentCrop": 23,
+  "Residential": 45,
+  "River": 23,
+  "SeaLake": 78
+ },
+ "counts": {
+  "AnnualCrop": 3000,
+  "Forest": 3000,
+  "HerbaceousVegetation": 3000,
+  "Highway": 2500,
+  "Industrial": 2500,
+  "Pasture": 2000,
+  "PermanentCrop": 2500,
+  "Residential": 3000,
+  "River": 2500,
+  "SeaLake": 3000
+ },
+ "by_wave": [
+  "B01",
+  "B02",
+  "B03",
+  "B04",
+  "B05",
+  "B06",
+  "B07",
+  "B08",
+  "B8A",
+  "B09",
+  "B10",
+  "B11",
+  "B12"
+ ],
+ "spectra": {
+  "AnnualCrop": [
+   0.1417,
+   0.1262,
+   0.1296,
+   0.1416,
+   0.1708,
+   0.2682,
+   0.3207,
+   0.3107,
+   0.3555,
+   0.0853,
+   0.0013,
+   0.2677,
+   0.1704
+  ],
+  "Forest": [
+   0.1111,
+   0.0812,
+   0.0686,
+   0.0414,
+   0.0744,
+   0.2102,
+   0.2698,
+   0.2642,
+   0.3016,
+   0.0818,
+   0.001,
+   0.1312,
+   0.0533
+  ],
+  "HerbaceousVegetation": [
+   0.133,
+   0.1122,
+   0.1071,
+   0.107,
+   0.139,
+   0.2092,
+   0.2395,
+   0.2402,
+   0.2693,
+   0.1054,
+   0.0016,
+   0.2382,
+   0.1467
+  ],
+  "Highway": [
+   0.1355,
+   0.1113,
+   0.1037,
+   0.0948,
+   0.1227,
+   0.2156,
+   0.2574,
+   0.2497,
+   0.2827,
+   0.0782,
+   0.0012,
+   0.1946,
+   0.1188
+  ],
+  "Industrial": [
+   0.1668,
+   0.1466,
+   0.1372,
+   0.1367,
+   0.1512,
+   0.2002,
+   0.2238,
+   0.212,
+   0.2382,
+   0.0632,
+   0.0012,
+   0.2055,
+   0.1504
+  ],
+  "Pasture": [
+   0.1294,
+   0.1008,
+   0.0948,
+   0.0665,
+   0.1183,
+   0.279,
+   0.3438,
+   0.3385,
+   0.3831,
+   0.1122,
+   0.0013,
+   0.199,
+   0.0963
+  ],
+  "PermanentCrop": [
+   0.1411,
+   0.1223,
+   0.1245,
+   0.1311,
+   0.1603,
+   0.2466,
+   0.2882,
+   0.2792,
+   0.3173,
+   0.0815,
+   0.0014,
+   0.2695,
+   0.1753
+  ],
+  "Residential": [
+   0.1454,
+   0.1209,
+   0.111,
+   0.1071,
+   0.1284,
+   0.1979,
+   0.2287,
+   0.2185,
+   0.247,
+   0.0658,
+   0.0012,
+   0.197,
+   0.1376
+  ],
+  "River": [
+   0.1306,
+   0.1039,
+   0.0928,
+   0.0714,
+   0.0935,
+   0.1736,
+   0.2095,
+   0.2014,
+   0.2273,
+   0.0602,
+   0.0011,
+   0.1316,
+   0.0727
+  ],
+  "SeaLake": [
+   0.1242,
+   0.0963,
+   0.0792,
+   0.052,
+   0.0516,
+   0.0398,
+   0.0397,
+   0.033,
+   0.0311,
+   0.0094,
+   0.0008,
+   0.0098,
+   0.0061
+  ]
+ },
+ "index_mean": {
+  "NDVI": 0.38,
+  "NDWI": -0.3,
+  "MNDWI": -0.19,
+  "NDBI": -0.13,
+  "NDMI": 0.13
+ },
+ "ramps": {
+  "NDVI": [
+   "#543005",
+   "#cfa255",
+   "#f4f4f4",
+   "#58b0a6",
+   "#003c30"
+  ],
+  "NDWI": [
+   "#67001f",
+   "#e58368",
+   "#f6f6f6",
+   "#68aacf",
+   "#053061"
+  ],
+  "MNDWI": [
+   "#67001f",
+   "#e58368",
+   "#f6f6f6",
+   "#68aacf",
+   "#053061"
+  ],
+  "NDBI": [
+   "#276419",
+   "#9cce64",
+   "#f7f6f6",
+   "#e694c2",
+   "#8e0152"
+  ],
+  "NDMI": [
+   "#543005",
+   "#cfa255",
+   "#f4f4f4",
+   "#58b0a6",
+   "#003c30"
+  ]
+ },
+ "limit": 0.8,
+ "whole": [
+  [
+   "River",
+   0.85
+  ],
+  [
+   "Highway",
+   0.095
+  ],
+  [
+   "HerbaceousVegetation",
+   0.02
+  ],
+  [
+   "Industrial",
+   0.02
+  ]
+ ],
+ "windows": [
+  {
+   "r": 0,
+   "c": 0,
+   "label": null,
+   "source": "dropped",
+   "water_px": 0,
+   "pred": "AnnualCrop",
+   "conf": 0.57
+  },
+  {
+   "r": 0,
+   "c": 1,
+   "label": null,
+   "source": "dropped",
+   "water_px": 0,
+   "pred": "AnnualCrop",
+   "conf": 0.56
+  },
+  {
+   "r": 0,
+   "c": 2,
+   "label": null,
+   "source": "dropped",
+   "water_px": 0,
+   "pred": "AnnualCrop",
+   "conf": 0.68
+  },
+  {
+   "r": 0,
+   "c": 3,
+   "label": "River",
+   "source": "image",
+   "water_px": 40,
+   "pred": "River",
+   "conf": 0.99
+  },
+  {
+   "r": 0,
+   "c": 4,
+   "label": "River",
+   "source": "image",
+   "water_px": 114,
+   "pred": "River",
+   "conf": 0.99
+  },
+  {
+   "r": 0,
+   "c": 5,
+   "label": "River",
+   "source": "image",
+   "water_px": 79,
+   "pred": "River",
+   "conf": 0.72
+  },
+  {
+   "r": 0,
+   "c": 6,
+   "label": "Industrial",
+   "source": "auto",
+   "water_px": 5,
+   "pred": "Industrial",
+   "conf": 0.94
+  },
+  {
+   "r": 1,
+   "c": 0,
+   "label": null,
+   "source": "dropped",
+   "water_px": 0,
+   "pred": "Residential",
+   "conf": 0.27
+  },
+  {
+   "r": 1,
+   "c": 1,
+   "label": null,
+   "source": "dropped",
+   "water_px": 0,
+   "pred": "Pasture",
+   "conf": 0.37
+  },
+  {
+   "r": 1,
+   "c": 2,
+   "label": "River",
+   "source": "image",
+   "water_px": 12,
+   "pred": "River",
+   "conf": 0.84
+  },
+  {
+   "r": 1,
+   "c": 3,
+   "label": "River",
+   "source": "image",
+   "water_px": 94,
+   "pred": "River",
+   "conf": 1.0
+  },
+  {
+   "r": 1,
+   "c": 4,
+   "label": "River",
+   "source": "image",
+   "water_px": 106,
+   "pred": "River",
+   "conf": 0.95
+  },
+  {
+   "r": 1,
+   "c": 5,
+   "label": "Industrial",
+   "source": "auto",
+   "water_px": 24,
+   "pred": "Industrial",
+   "conf": 0.87
+  },
+  {
+   "r": 1,
+   "c": 6,
+   "label": "Industrial",
+   "source": "auto",
+   "water_px": 0,
+   "pred": "Industrial",
+   "conf": 0.79
+  },
+  {
+   "r": 2,
+   "c": 0,
+   "label": null,
+   "source": "dropped",
+   "water_px": 0,
+   "pred": "Residential",
+   "conf": 0.36
+  },
+  {
+   "r": 2,
+   "c": 1,
+   "label": null,
+   "source": "dropped",
+   "water_px": 0,
+   "pred": "Residential",
+   "conf": 0.46
+  },
+  {
+   "r": 2,
+   "c": 2,
+   "label": "River",
+   "source": "image",
+   "water_px": 52,
+   "pred": "River",
+   "conf": 0.99
+  },
+  {
+   "r": 2,
+   "c": 3,
+   "label": "River",
+   "source": "image",
+   "water_px": 105,
+   "pred": "River",
+   "conf": 0.95
+  },
+  {
+   "r": 2,
+   "c": 4,
+   "label": "River",
+   "source": "image",
+   "water_px": 53,
+   "pred": "River",
+   "conf": 0.67
+  },
+  {
+   "r": 2,
+   "c": 5,
+   "label": "Industrial",
+   "source": "auto",
+   "water_px": 0,
+   "pred": "Industrial",
+   "conf": 0.9
+  },
+  {
+   "r": 2,
+   "c": 6,
+   "label": "Residential",
+   "source": "auto",
+   "water_px": 0,
+   "pred": "Residential",
+   "conf": 0.51
+  },
+  {
+   "r": 3,
+   "c": 0,
+   "label": null,
+   "source": "dropped",
+   "water_px": 0,
+   "pred": "Pasture",
+   "conf": 0.37
+  },
+  {
+   "r": 3,
+   "c": 1,
+   "label": "River",
+   "source": "image",
+   "water_px": 20,
+   "pred": "River",
+   "conf": 0.89
+  },
+  {
+   "r": 3,
+   "c": 2,
+   "label": "River",
+   "source": "image",
+   "water_px": 88,
+   "pred": "River",
+   "conf": 0.96
+  },
+  {
+   "r": 3,
+   "c": 3,
+   "label": "River",
+   "source": "image",
+   "water_px": 76,
+   "pred": "River",
+   "conf": 0.64
+  },
+  {
+   "r": 3,
+   "c": 4,
+   "label": "Industrial",
+   "source": "auto",
+   "water_px": 8,
+   "pred": "Industrial",
+   "conf": 0.85
+  },
+  {
+   "r": 3,
+   "c": 5,
+   "label": "Industrial",
+   "source": "auto",
+   "water_px": 0,
+   "pred": "Industrial",
+   "conf": 0.91
+  },
+  {
+   "r": 3,
+   "c": 6,
+   "label": "Residential",
+   "source": "auto",
+   "water_px": 0,
+   "pred": "Residential",
+   "conf": 0.68
+  },
+  {
+   "r": 4,
+   "c": 0,
+   "label": "Industrial",
+   "source": "auto",
+   "water_px": 0,
+   "pred": "Industrial",
+   "conf": 0.94
+  },
+  {
+   "r": 4,
+   "c": 1,
+   "label": "River",
+   "source": "image",
+   "water_px": 55,
+   "pred": "River",
+   "conf": 0.98
+  },
+  {
+   "r": 4,
+   "c": 2,
+   "label": "River",
+   "source": "image",
+   "water_px": 90,
+   "pred": "River",
+   "conf": 0.91
+  },
+  {
+   "r": 4,
+   "c": 3,
+   "label": "River",
+   "source": "image",
+   "water_px": 35,
+   "pred": "River",
+   "conf": 0.48
+  },
+  {
+   "r": 4,
+   "c": 4,
+   "label": "Industrial",
+   "source": "auto",
+   "water_px": 0,
+   "pred": "Industrial",
+   "conf": 0.81
+  },
+  {
+   "r": 4,
+   "c": 5,
+   "label": "Residential",
+   "source": "auto",
+   "water_px": 0,
+   "pred": "Residential",
+   "conf": 0.66
+  },
+  {
+   "r": 4,
+   "c": 6,
+   "label": null,
+   "source": "dropped",
+   "water_px": 0,
+   "pred": "Residential",
+   "conf": 0.42
+  },
+  {
+   "r": 5,
+   "c": 0,
+   "label": "Industrial",
+   "source": "auto",
+   "water_px": 0,
+   "pred": "Industrial",
+   "conf": 0.99
+  },
+  {
+   "r": 5,
+   "c": 1,
+   "label": "River",
+   "source": "image",
+   "water_px": 75,
+   "pred": "River",
+   "conf": 0.83
+  },
+  {
+   "r": 5,
+   "c": 2,
+   "label": "River",
+   "source": "image",
+   "water_px": 82,
+   "pred": "River",
+   "conf": 0.9
+  },
+  {
+   "r": 5,
+   "c": 3,
+   "label": "Industrial",
+   "source": "auto",
+   "water_px": 7,
+   "pred": "Industrial",
+   "conf": 0.79
+  },
+  {
+   "r": 5,
+   "c": 4,
+   "label": "Residential",
+   "source": "auto",
+   "water_px": 0,
+   "pred": "Residential",
+   "conf": 0.73
+  },
+  {
+   "r": 5,
+   "c": 5,
+   "label": null,
+   "source": "dropped",
+   "water_px": 0,
+   "pred": "PermanentCrop",
+   "conf": 0.41
+  },
+  {
+   "r": 5,
+   "c": 6,
+   "label": null,
+   "source": "dropped",
+   "water_px": 0,
+   "pred": "PermanentCrop",
+   "conf": 0.44
+  },
+  {
+   "r": 6,
+   "c": 0,
+   "label": "Industrial",
+   "source": "auto",
+   "water_px": 1,
+   "pred": "Industrial",
+   "conf": 0.99
+  },
+  {
+   "r": 6,
+   "c": 1,
+   "label": "River",
+   "source": "image",
+   "water_px": 93,
+   "pred": "River",
+   "conf": 0.67
+  },
+  {
+   "r": 6,
+   "c": 2,
+   "label": "River",
+   "source": "image",
+   "water_px": 93,
+   "pred": "River",
+   "conf": 0.92
+  },
+  {
+   "r": 6,
+   "c": 3,
+   "label": null,
+   "source": "dropped",
+   "water_px": 0,
+   "pred": "Industrial",
+   "conf": 0.48
+  },
+  {
+   "r": 6,
+   "c": 4,
+   "label": "Residential",
+   "source": "auto",
+   "water_px": 0,
+   "pred": "Residential",
+   "conf": 0.85
+  },
+  {
+   "r": 6,
+   "c": 5,
+   "label": null,
+   "source": "dropped",
+   "water_px": 0,
+   "pred": "PermanentCrop",
+   "conf": 0.47
+  },
+  {
+   "r": 6,
+   "c": 6,
+   "label": null,
+   "source": "dropped",
+   "water_px": 0,
+   "pred": "PermanentCrop",
+   "conf": 0.41
+  }
+ ],
+ "road": {
+  "target": 0.041,
+  "pred": 0.068
+ },
+ "metrics": {
+  "whole": {
+   "test_accuracy": 0.891358024691358,
+   "test_macro_f1": 0.8851901783822133,
+   "cv_macro_f1": 0.8813673119066701,
+   "n_train": 6480,
+   "n_test": 1620
+  },
+  "windows": {
+   "cv_macro_f1": 0.8836519178558315,
+   "window_accuracy": 0.9288786222697992,
+   "window_macro_f1": 0.9266172046187928,
+   "window_log_loss": 0.26868319144016906,
+   "n_train": 212928,
+   "n_test": 53247
+  },
+  "road": {
+   "iou": 0.44428873742842784,
+   "precision": 0.6023971518228142,
+   "recall": 0.6286326583748924,
+   "f1": 0.6152353416803469,
+   "relaxed_precision": 0.8331685971191954,
+   "relaxed_recall": 0.6979110336678083,
+   "relaxed_f1": 0.7595654009662777
+  },
+  "road_threshold": 0.1,
+  "road_epochs": 30,
+  "road_params": 483457
+ }
+}

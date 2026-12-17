@@ -34,7 +34,9 @@ land cover of a 160 m window, so the road U-Net (approach 3) draws roads instead
 | `train_labelled.py` | Approach 2, training (after `grid_search_labelled.py`): trains the final labelled window model, prints per-window results, saves `labelled_results.png` and `models/labelled_window_model.joblib`; holds `predict_windows`, used by the web app |
 | `road_masks.py` | Approach 3, step 1: draws the OpenStreetMap roads (as mapped in mid-2017) of every tile into a 64×64 mask, writes `ProcessedData4Train/road_masks.npz` and `road_masks.png` |
 | `train_roads.py` | Approach 3, step 2: trains the road U-Net, prints per-pixel results, saves `road_results.png` and `models/road_unet.pt`; holds `predict_roads` |
-| `app.py` | Local web app. **Classify**: upload an image, see the whole-image prediction and the window map. **Train & validate**: train or cross-validate whole-image models from the browser. **Label windows**: label windows for approach 2 |
+| `app.py` | Local web app. **Classify**: upload an image, see the whole-image prediction and the window map. **Train & validate**: train or cross-validate whole-image models from the browser. **Label windows**: label windows for approach 2. **How it works**: the theory of the data, the preprocessing and the three approaches, with interactive figures |
+| `theory.py` | Text, diagrams and scripts of the **How it works** page |
+| `theory_assets.py` | Makes that page's figures and numbers (`static/theory/`) from the dataset and the shipped models: `uv run --group roads theory_assets.py` |
 | `labeller.py` | Background labelling job used by the Label windows page: runs `label_windows.py` with the browser as labeller |
 | `trainer.py` | Background training/validation job used by the Train & validate page, for all three approaches; saves models to `models/` |
 | `test_pipeline.py` | Quick end-to-end check of the whole-image steps on 30% of the data, plus the window features for approach 2; data and plots in `test_out/`, model as `models/test_model.joblib` |
