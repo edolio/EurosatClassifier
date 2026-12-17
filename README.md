@@ -103,6 +103,11 @@ The image holds no dataset. To train or label, mount the EuroSAT_MS folder at
 ```
 docker run --rm -p 5000:5000 -v "D:\path\to\EuroSAT_MS:/app/data/EuroSAT_MS" ghcr.io/edolio/eurosatclassifier:latest
 ```
+**Hosting it publicly:** start the container with `-e HOSTED_DEMO=1`. The app then shows only Classify
+and How it works; Train & validate and Label windows are replaced by a page telling visitors to clone
+the repository and run the app locally (their routes answer 403). Without the variable, as above,
+everything is available.
+
 Anything the container writes (new models, labels) disappears when it stops. To keep it, also mount
 your own copies of `models/` and `ProcessedData4Train/`, for example from a clone of this repo:
 `-v "${PWD}\models:/app/models" -v "${PWD}\ProcessedData4Train:/app/ProcessedData4Train"`.

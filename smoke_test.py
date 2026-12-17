@@ -44,4 +44,14 @@ assert r.status_code == 302, f"POST /sample returned {r.status_code}"
 assert name in client.get("/").get_data(as_text=True), "the sample tile was not classified"
 assert client.post("/sample", data={"name": "../app.py"}).status_code == 400, "unknown sample accepted"
 
+# Hosted demo: training and labelling are replaced by a "run it locally" notice; Classify still works.
+app.HOSTED = True
+r = client.get("/train")
+assert r.status_code == 403 and "git clone" in r.get_data(as_text=True), "hosted /train does not show the notice"
+assert client.post("/train/start").status_code == 403 and client.get("/label/status").status_code == 403, "hosted job routes open"
+assert client.post("/settings/data_dir").status_code == 403, "hosted dataset setting open"
+nav = client.get("/").get_data(as_text=True).split('<nav aria-label="Pages">')[1].split("</nav>")[0]
+assert 'href="/label"' not in nav and "Train &amp; label" in nav, "hosted menu still links Label windows"
+app.HOSTED = False
+
 print("Smoke test passed.")

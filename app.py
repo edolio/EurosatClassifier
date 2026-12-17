@@ -134,6 +134,23 @@ CLASSES = {
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024  # EuroSAT tiles are ~110 KB
 
+# Public demo (set HOSTED_DEMO=1 where the app is hosted): only Classify and How it works. Training,
+# labelling and the dataset folder setting change shared state and need the dataset, so they run locally.
+HOSTED = os.environ.get("HOSTED_DEMO") == "1"
+REPO_URL = "https://github.com/edolio/EurosatClassifier"
+LOCAL_ONLY = ("/train", "/label", "/settings/")
+
+
+@app.context_processor
+def hosted_flag():
+    return {"hosted": HOSTED, "repo_url": REPO_URL}
+
+
+@app.before_request
+def local_only():
+    if HOSTED and request.path.startswith(LOCAL_ONLY):
+        return render_template_string(LOCAL_PAGE, page="local"), 403
+
 
 def read_image(data):
     """Bytes -> (H, W, 13) array, or raise ValueError with a message for the user."""
@@ -636,7 +653,7 @@ td.num,th.num{text-align:right;padding-left:12px;white-space:nowrap}
 
 TOP = """<header class="top">
 <a class="mark" href="/">EuroSAT<span>/</span>land cover</a>
-<nav aria-label="Pages"><a href="/"{% if page == 'classify' %} aria-current="page"{% endif %}>Classify</a><a href="/train"{% if page == 'train' %} aria-current="page"{% endif %}>Train &amp; validate</a><a href="/label"{% if page == 'label' %} aria-current="page"{% endif %}>Label windows</a><a href="/theory"{% if page == 'theory' %} aria-current="page"{% endif %}>How it works</a></nav>
+<nav aria-label="Pages"><a href="/"{% if page == 'classify' %} aria-current="page"{% endif %}>Classify</a>{% if hosted %}<a href="/train"{% if page == 'local' %} aria-current="page"{% endif %}>Train &amp; label</a>{% else %}<a href="/train"{% if page == 'train' %} aria-current="page"{% endif %}>Train &amp; validate</a><a href="/label"{% if page == 'label' %} aria-current="page"{% endif %}>Label windows</a>{% endif %}<a href="/theory"{% if page == 'theory' %} aria-current="page"{% endif %}>How it works</a></nav>
 {% if page == 'classify' %}<form method="post" action="/models/select" class="models" aria-label="Models in use">
 <label class="caps" for="m_image">Whole image</label>
 <select id="m_image" name="image" onchange="this.form.submit()">
@@ -1073,6 +1090,29 @@ poll();
 </body></html>"""
 
 
+
+LOCAL_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EuroSAT land cover · Train &amp; label</title>""" + CSS + """<style>
+.local{max-width:760px;padding:36px 40px 80px}
+.local h1{font:700 26px/1.15 var(--narrow);margin-bottom:14px}
+.local p{max-width:68ch;margin-top:12px}.local h2{margin-top:30px}
+.local pre{margin:12px 0 0;padding:14px 16px;background:var(--sheet);border:1px solid var(--rule);border-radius:4px;overflow-x:auto;font:13px/1.6 ui-monospace,Consolas,monospace}
+@media (max-width:760px){.top{padding:0 16px;gap:4px 24px}.local{padding:28px 16px 64px}}
+</style></head><body>
+""" + TOP + """
+<main class="local">
+<h1>Training and labelling run on your computer</h1>
+<p>This hosted demo classifies tiles only: upload a tile or pick a sample on <a href="/">Classify</a>, and read how the models work on <a href="/theory">How it works</a>.</p>
+<p>To train your own models, cross-validate them, or label windows, clone the repository and run the app locally. These pages need the EuroSAT dataset (2 GB) and can run for hours, so they are not part of the hosted demo.</p>
+<h2 class="caps">Run it locally</h2>
+<pre><code>git clone {{ repo_url }}.git
+cd EurosatClassifier
+uv sync --group roads
+uv run --group roads app.py</code></pre>
+<p>Then open <code>http://127.0.0.1:5000</code>. The <a href="{{ repo_url }}#setup">README</a> explains how to install uv and where to put the dataset.</p>
+</main>
+</body></html>"""
 
 THEORY_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
