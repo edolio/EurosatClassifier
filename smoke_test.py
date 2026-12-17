@@ -1,4 +1,4 @@
-"""Fast check run by CI: the app starts, both shipped models load, and a fake 13-band image gets classified.
+"""Fast check run by CI: the app starts, the shipped models load (road U-Net when PyTorch is installed), and a fake 13-band image gets classified.
 
 Needs no dataset. Usage: uv run smoke_test.py
 """
@@ -11,6 +11,8 @@ import app
 
 assert app.bundle is not None, f"image model did not load from {app.MODEL_PATH}"
 assert app.wbundle is not None, f"window model did not load from {app.WINDOW_PATH}"
+if app.torch:  # the Docker image has PyTorch: the road layer must load too (CI without it skips this)
+    assert app.rbundle is not None, f"road model did not load from {app.ROAD_PATH}"
 
 client = app.app.test_client()
 

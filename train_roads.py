@@ -29,8 +29,9 @@ import torch.nn.functional as F
 from torch import nn
 
 from label_windows import stretch
-from prepare import BANDS, data_root, find_root, model_file
-from road_masks import OUT_NPZ
+from prepare import BANDS, PROCESSED_DIR, data_root, find_root, model_file
+
+OUT_NPZ = PROCESSED_DIR / "road_masks.npz"  # written by road_masks.py; not imported from it, which needs pyproj and shapely
 
 INPUT_BANDS = ["B02", "B03", "B04", "B08", "B11", "B12"]
 EPOCHS, BATCH, LR, VAL_SHARE = 30, 64, 1e-3, 0.1

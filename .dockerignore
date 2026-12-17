@@ -8,13 +8,15 @@ data/
 test_out/
 config.toml
 *.png
+!static/theory/*.png
 *.tif
 *.tiff
 *.zip
 window_features.csv
 ProcessedData4Train/window_labels_features.csv
-# Local models: only the two shipped ones go in the image
+# Local models: only the three shipped ones go in the image
 models/*
 !models/model.joblib
 !models/labelled_window_model.joblib
+!models/road_unet.pt
 osm_cache/

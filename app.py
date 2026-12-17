@@ -83,7 +83,7 @@ for kind, path in (("image", MODEL_PATH), ("window", WINDOW_PATH)):
         print(f"No {kind} model at {path}; train one on the Train & validate page.")
 N_FEATURES = len(BANDS) * 5 + 4 * 2  # 5 statistics per band + mean/std of 4 indices
 
-# Optional road U-Net: needs PyTorch (uv sync --group roads), which the Docker image and CI leave out.
+# Optional road U-Net: needs PyTorch (uv sync --group roads; the Docker image has the CPU build). CI leaves it out.
 try:
     import torch
     from train_roads import predict_roads

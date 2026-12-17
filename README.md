@@ -89,7 +89,7 @@ some 13-band `.tif` images from it to try the classifier.
 
 ## Run with Docker (no Python setup)
 
-Every merge into `main` builds a Docker image with the app and both shipped models and publishes it
+Every merge into `main` builds a Docker image with the app and the three shipped models (road layer included) and publishes it
 to GitHub Container Registry. With [Docker](https://docs.docker.com/get-docker/) installed, one
 command starts the app:
 ```
@@ -107,7 +107,9 @@ your own copies of `models/` and `ProcessedData4Train/`, for example from a clon
 `-v "${PWD}\models:/app/models" -v "${PWD}\ProcessedData4Train:/app/ProcessedData4Train"`.
 A mounted folder replaces the one in the image, so mount folders that already hold the models.
 
-How it is built: `Dockerfile` (Python 3.12 slim + the exact packages in `uv.lock`) and
+How it is built: `Dockerfile` (Python 3.12 slim + the exact packages in `uv.lock`, plus the CPU-only
+build of the locked PyTorch version for the road layer, which keeps the image about a third the size of
+PyPI's CUDA build) and
 `.github/workflows/docker.yml`. Pull requests build the image and run `smoke_test.py` inside it;
 merges into `main` also push `:latest` and `:sha-<commit>`. The image is published as a private
 package the first time; to let anyone run it, set it to public once on GitHub: your profile →
@@ -266,8 +268,8 @@ uv sync --group roads
 uv run --group roads road_masks.py
 uv run --group roads train_roads.py
 ```
-The `roads` group adds PyTorch, pyproj, pyarrow and shapely. They are needed only here, so the web
-app, Docker image and CI do not install them.
+The `roads` group adds PyTorch, pyproj, pyarrow and shapely. The web app needs only PyTorch, for the
+road layer: the Docker image installs its CPU-only build, and CI leaves the group out.
 
 EuroSAT has no road labels, but every tile is a GeoTIFF that knows where it is: its UTM zone,
 corner and 10 m pixel size are in its tags. `road_masks.py` asks the
@@ -331,8 +333,8 @@ prediction. If the road model is available, its roads are drawn in translucent r
 
 The app loads `models/model.joblib` and, for windows, `models/labelled_window_model.joblib` by
 default, plus `models/road_unet.pt` when PyTorch is installed. Start it with
-`uv run --group roads app.py` to get the road layer; plain `uv run app.py` (and the Docker image)
-leave PyTorch out, and the road block then says how to add it. If a model is missing, its section
+`uv run --group roads app.py` to get the road layer (the Docker image has it too); plain `uv run app.py`
+leaves PyTorch out, and the road block then says how to add it. If a model is missing, its section
 shows how to build one. To start with other models,
 give their names (files in `models/`), for example the quick-check whole-image model:
 ```

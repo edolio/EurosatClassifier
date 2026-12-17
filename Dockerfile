@@ -11,6 +11,10 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv PAT
 # Dependencies first, so code changes don't reinstall them
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --locked --no-install-project --no-dev
+# PyTorch for the road layer: the CPU-only build of the version in uv.lock (PyPI's Linux wheel bundles CUDA, ~3x larger).
+# Only torch: the rest of the roads group (pyproj, shapely, pyarrow) is for making road masks, not for the app.
+RUN TORCH=$(grep -A1 '^name = "torch"' uv.lock | sed -n 's/^version = "\(.*\)"/\1/p') && test -n "$TORCH" && \
+    uv pip install --no-cache --python /opt/venv/bin/python --index-url https://download.pytorch.org/whl/cpu "torch==$TORCH"
 
 COPY . .
 
