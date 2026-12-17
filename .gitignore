@@ -25,3 +25,5 @@ config.toml
 
 # Design-tool working files (decision page, screenshots, sketches)
 .impeccable/
+# Overpass answers cached by road_masks.py (rebuilt on demand)
+osm_cache/

@@ -17,3 +17,4 @@ ProcessedData4Train/window_labels_features.csv
 models/*
 !models/model.joblib
 !models/labelled_window_model.joblib
+osm_cache/

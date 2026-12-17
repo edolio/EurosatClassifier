@@ -1,6 +1,6 @@
 """Labelled window model, step 1: EuroSAT_MS -> one feature row per 16x16 px window (8 px step).
 
-train_labelled.py fits its scaler and k-means centroids on the training windows of this table and
+label_windows.py fits its scaler and k-means centroids on the training windows of this table and
 takes the train/test split of the images from it.
 
 Each window gets the same 73 features as a whole image (prepare.features_batch) and the label of

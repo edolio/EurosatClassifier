@@ -13,6 +13,7 @@ import base64
 import io
 import os
 import re
+import secrets
 import sys
 import time
 from pathlib import Path
@@ -28,7 +29,7 @@ import matplotlib
 matplotlib.use("Agg")  # labelling runs in a thread: its figures are saved, never shown
 
 import labeller
-import train_labelled as labelling
+import label_windows as labelling
 import trainer
 from prepare import B, BANDS, PROJECT_DIR, data_root, features, features_batch, find_root, model_file, save_data_root
 from train_labelled import predict_windows
@@ -80,6 +81,21 @@ for kind, path in (("image", MODEL_PATH), ("window", WINDOW_PATH)):
     else:
         print(f"No {kind} model at {path}; train one on the Train & validate page.")
 N_FEATURES = len(BANDS) * 5 + 4 * 2  # 5 statistics per band + mean/std of 4 indices
+
+# Optional road U-Net: needs PyTorch (uv sync --group roads), which the Docker image and CI leave out.
+try:
+    import torch
+    from train_roads import predict_roads
+except ImportError:
+    torch = None
+ROAD_PATH = MODELS_DIR / "road_unet.pt"
+rbundle = torch.load(ROAD_PATH, weights_only=True) if torch and ROAD_PATH.exists() else None
+ROAD_NOTE = ("" if rbundle else
+             "The road model needs PyTorch: run <code>uv sync --group roads</code>, then restart the app." if not torch else
+             "No road model: build one with <code>road_masks.py</code> and <code>train_roads.py</code> (see README).")
+ROAD_INFO = {"name": ROAD_PATH.stem, "params": sum(t.numel() for t in rbundle["state"].values() if t.dtype.is_floating_point)
+             - sum(t.numel() for k, t in rbundle["state"].items() if "running" in k)} if rbundle else None
+ROAD_RGBA = (229, 57, 53, 140)  # red at ~55% opacity: the tile stays visible under the road
 
 # Conventional land-cover hues (water blue, forest green, ...), labelled everywhere, never color alone.
 COLORS = {  # map conventions: roads red, built-up pink, industry grey, water blue
@@ -187,7 +203,29 @@ def window_result(img):
             "vote": wm.classes_[mean.argmax()], "vote_p": mean.max()}
 
 
-def page(result=None, error=None, wres=None):
+def road_png(road):
+    """Boolean road mask -> transparent PNG data URI, one pixel per tile pixel (the page enlarges it like the preview)."""
+    rgba = np.zeros((*road.shape, 4), np.uint8)
+    rgba[road] = ROAD_RGBA
+    buf = io.BytesIO()
+    Image.fromarray(rgba).save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+# Self-check: road pixels are translucent red, the rest fully transparent.
+_rgba = np.asarray(Image.open(io.BytesIO(base64.b64decode(road_png(np.eye(2, dtype=bool)).split(",")[1]))))
+assert _rgba[0, 0].tolist() == list(ROAD_RGBA) and _rgba[0, 1, 3] == 0
+
+
+def road_result(img):
+    """Road pixels of the tile from the U-Net, as an overlay and a share of the tile."""
+    if img.shape[0] % 8 or img.shape[1] % 8:
+        return {"error": "The road model needs a tile whose sides are multiples of 8 px."}
+    road = predict_roads(rbundle, img) > rbundle["threshold"]
+    return {"overlay": road_png(road), "share": float(road.mean()), "pixels": int(road.sum()), "found": bool(road.any())}
+
+
+def page(result=None, error=None, wres=None, rres=None):
     step = wbundle["step"] if wbundle else 8
     scale = None
     if result:  # four equal round-number segments that fit the tile width, drawn to scale
@@ -195,6 +233,7 @@ def page(result=None, error=None, wres=None):
         seg = max((s for s in (5, 10, 20, 25, 50, 100, 150, 200, 250, 500) if 4 * s <= metres), default=metres / 4)
         scale = {"seg": seg, "total": 4 * seg, "frac": 4 * seg / metres}
     return render_template_string(PAGE, page="classify", result=result, error=error, wres=wres, b=bundle, w=wbundle,
+                                  rres=rres, rb=rbundle, road=ROAD_INFO, road_note=ROAD_NOTE,
                                   classes=CLASSES, colors=COLORS, water=WATER, n_features=N_FEATURES,
                                   models=list_models(), active=ACTIVE, models_dir=MODELS_DIR,
                                   geo=result.get("geo") if result else None,
@@ -202,27 +241,46 @@ def page(result=None, error=None, wres=None):
                                   mixed_top=MIXED_TOP, mixed_second=MIXED_SECOND)
 
 
+TILES = {}  # browser id (cookie) -> (file name, bytes) of its last tile, so it survives changing page
+MAX_TILES = 50  # oldest dropped first; tiles are ~110 KB
+
+
+def classify(name, data):
+    """Uploaded bytes -> page(result, error, wres) with the models currently in use."""
+    try:
+        img = read_image(data)
+        result = {"name": name, "shape": img.shape, "preview": preview(img), "geo": geo_info(data, img.shape)}
+        if bundle:
+            X = pd.DataFrame([features(img)])[bundle["features"]]
+            probs = sorted(zip(model.classes_, model.predict_proba(X)[0]), key=lambda p: -p[1])
+            result |= {"label": probs[0][0], "conf": probs[0][1], "probs": probs}
+        return page(result, None, window_result(img) if wbundle else None, road_result(img) if rbundle else None)
+    except ValueError as e:
+        return page(error=str(e))
+
+
 @app.route("/", methods=["GET", "POST"])
 def index():
-    result, error, wres = None, None, None
-    if request.method == "POST":
-        file = request.files.get("image")
-        if not file or not file.filename:
-            error = "Choose a file first."
-        else:
-            try:
-                data = file.read()
-                img = read_image(data)
-                result = {"name": file.filename, "shape": img.shape, "preview": preview(img),
-                          "geo": geo_info(data, img.shape)}
-                if bundle:
-                    X = pd.DataFrame([features(img)])[bundle["features"]]
-                    probs = sorted(zip(model.classes_, model.predict_proba(X)[0]), key=lambda p: -p[1])
-                    result |= {"label": probs[0][0], "conf": probs[0][1], "probs": probs}
-                wres = window_result(img) if wbundle else None
-            except ValueError as e:
-                error = str(e)
-    return page(result, error, wres)
+    tile_id = request.cookies.get("tile")
+    if request.method == "GET":  # show the last tile again (re-classified with the models now selected)
+        return classify(*TILES[tile_id]) if tile_id in TILES else page()
+    file = request.files.get("image")
+    if not file or not file.filename:
+        return page(error="Choose a file first.")
+    data = file.read()
+    try:
+        read_image(data)  # keep only tiles that can be classified
+    except ValueError as e:
+        return page(error=str(e))
+    resp = app.make_response(classify(file.filename, data))
+    if tile_id not in TILES:
+        tile_id = secrets.token_urlsafe(16)
+        resp.set_cookie("tile", tile_id, httponly=True, samesite="Lax")
+    TILES.pop(tile_id, None)
+    TILES[tile_id] = (file.filename, data)  # re-inserted: dict order = least recently uploaded first
+    while len(TILES) > MAX_TILES:
+        TILES.pop(next(iter(TILES)))
+    return resp
 
 
 @app.errorhandler(413)
@@ -364,7 +422,7 @@ def models_select():
     return redirect("/")
 
 
-# --- Label page: human-in-the-loop window labelling (train_labelled.label) with the browser as labeller ---
+# --- Label page: human-in-the-loop window labelling (label_windows.label) with the browser as labeller ---
 ANSWERS = set(CLASSES) | {"Mixed", "skip", "quit"}
 
 
@@ -380,7 +438,7 @@ def default_features_csv():
 def label_page():
     return render_template_string(LABEL_PAGE, page="label", features_csv=default_features_csv(),
                                   n_human=len(labelling.read_human(labelling.HUMAN_CSV)), human_csv=labelling.HUMAN_CSV,
-                                  classes=list(CLASSES), colors=COLORS, water=WATER, project=PROJECT_DIR)
+                                  classes=[c for c in CLASSES if c not in labelling.EXCLUDED], colors=COLORS, water=WATER, project=PROJECT_DIR)
 
 
 @app.post("/label/start")
@@ -545,6 +603,8 @@ background-image:linear-gradient(var(--rule2) 1px,transparent 1px),linear-gradie
 white-space:pre;background:var(--ink);color:var(--ground);font-size:var(--s-small);line-height:1.45;padding:6px 9px;border-radius:3px;
 box-shadow:0 6px 18px rgba(0,0,0,.45);pointer-events:none}
 body:has(#ov:not(:checked)) .cell{display:none}
+.tile img.roads{pointer-events:none}body:has(#rd:not(:checked)) .roads{display:none}
+.toggle+.toggle{margin-top:8px}.sw.road{background:rgba(229,57,53,.55)}
 .answers{padding:36px 48px 40px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 48px;align-content:start}
 .answer h2{margin-bottom:12px}.answer h2 span{color:var(--ink);letter-spacing:.06em}
 .verdict{font:700 clamp(40px,4.6vw,60px)/.95 var(--narrow);color:var(--purple);margin:4px 0 10px;overflow-wrap:anywhere}
@@ -588,12 +648,14 @@ summary::before{content:"";width:0;height:0;border:4px solid transparent;border-
 {% if wres and not wres.error %}{% for c in wres.cells %}<div class="cell" data-cls="{{ c.cls }}" style="--i:{{ loop.index0 }};top:{{ c.top }}%;left:{{ c.left }}%;width:{{ c.w }}%;height:{{ c.h }}%;background:{% if c.mixed %}linear-gradient(135deg,{{ colors.get(c.cls, '#888') }} 50%,{{ colors.get(c.cls2, '#888') }} 50%){% else %}{{ colors.get(c.cls, '#888') }}{% endif %}" tabindex="0"
 data-tip="{{ c.cls }} · {{ '%.0f'|format(c.p*100) }}%{% if c.mixed %} / {{ c.cls2 }} · {{ '%.0f'|format(c.p2*100) }}%{% endif %}&#10;block {{ c.row + 1 }}/{{ c.col + 1 }} · {{ c.n }} window{{ 's' if c.n != 1 }}"
 aria-label="Block row {{ c.row + 1 }}, column {{ c.col + 1 }}: {{ c.cls }}, {{ '%.0f'|format(c.p*100) }}% confidence{% if c.mixed %}, or {{ c.cls2 }}, {{ '%.0f'|format(c.p2*100) }}%{% endif %}"></div>{% endfor %}{% endif %}
+{% if rres and rres.found %}<img class="roads" src="{{ rres.overlay }}" alt="">{% endif %}
 </div>
 <div class="scale" role="img" aria-label="Scale bar, {{ scale.total|int }} metres" style="--f:{{ scale.frac }}"><span class="bars"><i></i><i></i><i></i><i></i></span><span>0 · {{ scale.seg|int }} · {{ (scale.seg * 2)|int }} · {{ (scale.seg * 3)|int }} · {{ scale.total|int }} m</span></div>
 <svg class="north" viewBox="0 0 22 40" aria-hidden="true"><path d="M11 2 18 22 11 18 4 22Z" fill="currentColor"/><text x="11" y="36" text-anchor="middle" font-size="11" font-family="Archivo" fill="currentColor">N</text></svg>
 </div>
 <p class="imprint">Sentinel-2 · 13 bands · {{ result.shape[0] }} × {{ result.shape[1] }} px at {{ "%g"|format(geo.res if geo else 10) }} m{% if b %}<br><b>Overprinted by {{ b.name }}</b> · trained {{ b.trained }}{% endif %}</p>
 {% if wres and not wres.error %}<label class="toggle"><input type="checkbox" id="ov" checked> Show class map</label>{% endif %}
+{% if rres and rres.found %}<label class="toggle"><input type="checkbox" id="rd" checked> Show roads</label>{% endif %}
 {% else %}
 <h1 id="sheet-title">Classify a tile</h1>
 <div class="collar"><div class="tile empty"><b>No tile on the sheet</b><span class="small">Your tile appears here with its class map.</span></div></div>
@@ -621,7 +683,7 @@ aria-label="Block row {{ c.row + 1 }}, column {{ c.col + 1 }}: {{ c.cls }}, {{ '
 </div>
 <div class="answer">
 <h2 class="caps">2 · Windows{% if w %} · <span>{{ w.name }}</span>{% endif %}</h2>
-{% if not w %}<p class="muted">No window model loaded. Choose one above, or build one with <code>train_labelled.py</code> (see README).</p>
+{% if not w %}<p class="muted">No window model loaded. Choose one above, or build one with <code>label_windows.py</code> and <code>train_labelled.py</code> (see README).</p>
 {% elif wres.error %}<p class="err" role="alert">{{ wres.error }}</p>
 {% else %}
 <p class="verdict{% if wres.vote in water %} water{% endif %}">{{ wres.vote }}</p>
@@ -634,17 +696,31 @@ aria-label="Block row {{ c.row + 1 }}, column {{ c.col + 1 }}: {{ c.cls }}, {{ '
 <table class="grid" style="width:auto;margin-top:8px">{% for r in wres.grid %}<tr>{% for c in r %}<td>{{ c }}</td>{% endfor %}</tr>{% endfor %}</table></div></details>
 {% endif %}
 </div>
+<div class="answer">
+<h2 class="caps">3 · Roads{% if rb %} · <span>{{ road.name }}</span>{% endif %}</h2>
+{% if not rb %}<p class="muted">{{ road_note|safe }}</p>
+{% elif rres.error %}<p class="err" role="alert">{{ rres.error }}</p>
+{% else %}
+<p class="verdict">{{ "Roads" if rres.found else "No major road" }}</p>
+<p class="conf">{% if rres.found %}<span class="sw road"></span>{{ "%.1f"|format(rres.share*100) }}% of the tile ({{ rres.pixels }} px) marked as road on the map{% else %}No pixel above the road threshold ({{ "%.2f"|format(rb.threshold) }}){% endif %}</p>
+<p class="muted small">Motorways, trunk, primary and secondary roads, as OpenStreetMap maps them. Streets inside towns are mostly missed.</p>
+{% endif %}
+</div>
 {% if result.probs and wres and not wres.error %}<p class="note">{% if result.label == wres.vote %}Both approaches agree: <b>{{ result.label }}</b>.
+{% elif result.label not in w.model.classes_|list %}The whole tile reads as <b>{{ result.label }}</b>, which is not a window class: the windows show the land around it (mostly <b>{{ wres.vote }}</b>){% if rres and rres.found %} and the road layer draws the road{% endif %}.
 {% else %}The approaches disagree: the whole tile reads as <b>{{ result.label }}</b>, while the averaged windows read as <b>{{ wres.vote }}</b>. The map shows where each class sits.{% endif %}</p>{% endif %}
 {% else %}
-<div class="intro"><h2>Two models read every tile</h2>
-<p class="muted">One model names the land cover of the whole tile; the other maps classes inside it, window by window.</p></div>
+<div class="intro"><h2>{{ "Three" if rb else "Two" }} models read every tile</h2>
+<p class="muted">One model names the land cover of the whole tile; another maps classes inside it, window by window{% if rb %}; a third marks the roads, pixel by pixel{% endif %}.</p></div>
 <div class="approach"><h3>1 · Whole image <span>· {{ b.name if b else "no model loaded" }}</span></h3>
 {% if b %}<p class="muted small">One class for the whole 64 × 64 px tile (640 m across), from {{ n_features }} band and index statistics.</p>
 <p class="small">{{ "%.1f"|format(b.metrics.test_accuracy*100) }}% test accuracy.</p>{% else %}<p class="muted small">Train one on <a href="/train">Train &amp; validate</a>.</p>{% endif %}</div>
 <div class="approach"><h3>2 · Windows <span>· {{ w.name if w else "no model loaded" }}</span></h3>
 {% if w %}<p class="muted small">{{ w.size }} × {{ w.size }} px windows every {{ w.step }} px, averaged into an {{ w.step }} px class map.</p>
-<p class="small">{{ "%.1f"|format(w.metrics.window_accuracy*100) }}% of test windows right.</p>{% else %}<p class="muted small">Build one with <code>train_labelled.py</code> (see README).</p>{% endif %}</div>
+<p class="small">{{ "%.1f"|format(w.metrics.window_accuracy*100) }}% of test windows right.</p>{% else %}<p class="muted small">Build one with <code>label_windows.py</code> and <code>train_labelled.py</code> (see README).</p>{% endif %}</div>
+<div class="approach"><h3>3 · Roads <span>· {{ road.name if rb else "no model loaded" }}</span></h3>
+{% if rb %}<p class="muted small">A small U-Net marks every road pixel, trained on OpenStreetMap roads.</p>
+<p class="small">Road-pixel F1 {{ "%.2f"|format(rb.metrics.relaxed_f1) }} on test tiles, within 1 px.</p>{% else %}<p class="muted small">{{ road_note|safe }}</p>{% endif %}</div>
 {% endif %}
 </section>
 </main>
@@ -671,6 +747,17 @@ aria-label="Block row {{ c.row + 1 }}, column {{ c.col + 1 }}: {{ c.cls }}, {{ '
 <tr><td>test window macro-F1</td><td class="num">{{ "%.3f"|format(w.metrics.window_macro_f1) }}</td></tr>
 {% if w.metrics.get("window_log_loss") is not none %}<tr><td>test window log loss</td><td class="num">{{ "%.3f"|format(w.metrics.window_log_loss) }}</td></tr>{% endif %}
 <tr><td>trained</td><td class="num">{{ w.trained }}</td></tr></table>{% endif %}</div>
+<div><h2 class="caps">Road model</h2>
+{% if not rb %}<p class="muted">{{ road_note|safe }}</p>{% else %}<table>
+<tr><td>name</td><td class="num">{{ road.name }}</td></tr>
+<tr><td>network</td><td class="num">U-Net, 3 levels, {{ "{:,}".format(road.params) }} weights</td></tr>
+<tr><td>inputs</td><td class="num">{{ rb.bands|join(", ") }}, NDVI, NDBI</td></tr>
+<tr><td>epochs</td><td class="num">{{ rb.epochs }}</td></tr>
+<tr><td>road threshold</td><td class="num">{{ "%.2f"|format(rb.threshold) }}</td></tr>
+<tr><td>test road-pixel F1</td><td class="num">{{ "%.3f"|format(rb.metrics.f1) }}</td></tr>
+<tr><td>test F1 within 1 px</td><td class="num">{{ "%.3f"|format(rb.metrics.relaxed_f1) }}</td></tr>
+<tr><td>test IoU</td><td class="num">{{ "%.3f"|format(rb.metrics.iou) }}</td></tr>
+<tr><td>trained</td><td class="num">{{ rb.trained }}</td></tr></table>{% endif %}</div>
 <div><h2 class="caps">How it works</h2>
 <p>Data: <a href="https://zenodo.org/records/7711810">EuroSAT</a>, 27,000 Sentinel-2 tiles of 64 × 64 px at 10 m with all 13 spectral bands, from 34 European countries.</p>
 <p>Each tile or window is summarised into {{ n_features }} numbers: mean, standard deviation and 10th, 50th and 90th percentile of every band, plus the mean and spread of NDVI, NDWI, NDBI and NDMI. A Random Forest votes on them.</p>
@@ -747,7 +834,7 @@ TRAIN_PAGE = """<!doctype html>
 <main class="train">
 <form id="f" class="form" novalidate>
 <h1>Train &amp; validate</h1>
-<p class="lede">Train or cross-validate whole-image Random Forest models in the background. Models are saved to <code>models/</code>; an existing model is never overwritten. The labelled window model is built with <code>train_labelled.py</code>.</p>
+<p class="lede">Train or cross-validate whole-image Random Forest models in the background. Models are saved to <code>models/</code>; an existing model is never overwritten. The labelled window model is built with <code>label_windows.py</code> and <code>train_labelled.py</code>.</p>
 <fieldset><legend class="caps">Mode</legend>
 <div class="opts"><label><input type="radio" name="mode" value="train">Train only</label>
 <label><input type="radio" name="mode" value="validate">Validate only</label>
@@ -910,7 +997,7 @@ kbd{font:600 12px/1 ui-monospace,Consolas,monospace;color:var(--collar);border:1
 <main class="train">
 <div class="form">
 <h1>Label windows</h1>
-<p class="lede">The labelling loop of <code>train_labelled.py label</code>, answered here. The forest relabels and drops windows
+<p class="lede">The labelling loop of <code>label_windows.py</code>, answered here. The forest relabels and drops windows
 on its own, then asks you about the windows it finds hardest. Every answer is saved at once to <code>ProcessedData4Train/human_labels.csv</code>.</p>
 
 <form id="f" novalidate>

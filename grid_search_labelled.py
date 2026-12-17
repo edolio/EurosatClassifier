@@ -1,6 +1,6 @@
 """Approach 2 (labelled windows), step 2: grid-search the labelled window Random Forest on window_labels.csv.gz.
 
-Input: window_labels.csv.gz and window_labels_features.csv (train_labelled.py label: windows of training
+Input: window_labels.csv.gz and window_labels_features.csv (label_windows.py: windows of training
 images, their final labels and features) and window_features.csv (its training windows give the saved scaler + k-means centroids).
 Features: 73 scaled features + distance to each of the 40 centroids. Human labels weigh HUMAN_WEIGHT
 times more. The labelled images are split 80/20 by image; the search uses only the training 80%.
@@ -15,13 +15,13 @@ import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold
 
-from train_labelled import FEATURES_CSV, OUT_CSV, load_labelled
+from label_windows import FEATURES_CSV, OUT_CSV, load_labelled
 from prepare import PROJECT_DIR
 
-PARAM_GRID = {  # same grid as the window model
+PARAM_GRID = {
     "n_estimators": [100, 200],
     "max_depth": [None, 40],
-    "min_samples_leaf": [1, 2, 4],
+    "min_samples_leaf": [8],  # as train_labelled.MIN_LEAF: smaller leaves make the saved model too big
 }
 CV_PER_IMAGE = 8  # windows per image used in the search (all human-labelled ones are kept)
 
@@ -32,7 +32,7 @@ def run(labels_csv=OUT_CSV, features_csv=FEATURES_CSV, param_grid=PARAM_GRID,
     train = (used.split == "train").to_numpy()  # test images stay unseen until train_labelled.py
     used, X, y, w = used[train].reset_index(drop=True), X[train], y[train], w[train]
     # shortcut: CV on CV_PER_IMAGE random windows per image (49 overlapping ones are near-duplicates);
-    # raise it if the search runs fast enough. train_labelled.py train uses all windows.
+    # raise it if the search runs fast enough. train_labelled.py uses all windows.
     rng = np.random.default_rng(42)
     rank = used.assign(k=rng.random(len(used))).sort_values("k").groupby("file").cumcount().sort_index()
     pick = ((rank < CV_PER_IMAGE) | (used.source == "human")).to_numpy()
@@ -43,7 +43,7 @@ def run(labels_csv=OUT_CSV, features_csv=FEATURES_CSV, param_grid=PARAM_GRID,
         scoring="f1_macro",
         n_jobs=-1,
         verbose=1,
-        refit=False,  # train_labelled.py train trains the final model
+        refit=False,  # train_labelled.py trains the final model
     )
     search.fit(X[pick], y[pick], groups=used.file[pick], sample_weight=w[pick])
 

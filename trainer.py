@@ -1,7 +1,7 @@
 """Background training/validation job for the web app's "Train & validate" page.
 
 One job at a time runs in a thread; the page polls STATE through /train/status. It trains
-whole-image models; the labelled window model is built with train_labelled.py.
+whole-image models; the labelled window model is built with label_windows.py and train_labelled.py.
 Features are cached per (data share, test share), so repeated runs skip the slow disk reads.
 """
 import threading
