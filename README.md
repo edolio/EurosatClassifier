@@ -36,7 +36,7 @@ land cover of a 160 m window, so the road U-Net (approach 3) draws roads instead
 | `train_roads.py` | Approach 3, step 2: trains the road U-Net, prints per-pixel results, saves `road_results.png` and `models/road_unet.pt`; holds `predict_roads` |
 | `app.py` | Local web app. **Classify**: upload an image, see the whole-image prediction and the window map. **Train & validate**: train or cross-validate whole-image models from the browser. **Label windows**: label windows for approach 2 |
 | `labeller.py` | Background labelling job used by the Label windows page: runs `label_windows.py` with the browser as labeller |
-| `trainer.py` | Background training/validation job used by the Train & validate page; saves models to `models/` |
+| `trainer.py` | Background training/validation job used by the Train & validate page, for all three approaches; saves models to `models/` |
 | `test_pipeline.py` | Quick end-to-end check of the whole-image steps on 30% of the data, plus the window features for approach 2; data and plots in `test_out/`, model as `models/test_model.joblib` |
 | `smoke_test.py` | Fast check without the dataset: starts the app, loads both models, classifies a fake image. Run by GitHub Actions (`.github/workflows/ci.yml`) on every pull request into `main` |
 | `ProcessedData4Train/` | Training data kept in git: whole-image features, window labels and your labels (see *Training data* below) |
@@ -338,23 +338,36 @@ uv run app.py test_model
 ```
 Stop it with Ctrl+C.
 
-**Train & validate page** (<http://127.0.0.1:5000/train>): trains whole-image models from the browser.
-- **Mode:**
+**Train & validate page** (<http://127.0.0.1:5000/train>): trains all three approaches from the browser.
+- **Approach:**
+  - *1 · Whole image:* the settings below.
+  - *2 · Labelled windows:* grid search (`grid_search_labelled.py`) and/or training
+    (`train_labelled.py`) on the labels made on the Label windows page, with their 80/20 split by
+    image. Only `n_estimators`, `max_depth` and `min_samples_leaf` (default 8) are set here. It
+    needs `window_features.csv`, `window_labels.csv.gz` and `window_labels_features.csv`, and reads the
+    default dataset folder. A grid search run here also rewrites `cv_results_labelled.csv`.
+  - *3 · Road U-Net:* `train_roads.py` for the given number of epochs (default 30, about 90 s each on
+    CPU). It needs PyTorch (start the app with `uv run --group roads app.py`) and
+    `ProcessedData4Train/road_masks.npz`, and reads the default dataset folder.
+
+  An approach that can't run is greyed out, with what is missing.
+- **Mode** (not for the road U-Net):
   - *Train only:* one value per hyperparameter.
   - *Validate only:* comma-separated values; every combination is cross-validated (up to 100).
   - *Validate, then train the best.*
-- **Data used (%):** share of the images in each class to use.
+- **Data used (%)** (whole image only): share of the images in each class to use.
 - **Test share (%):** how much of that data is held out for testing (5–50%); the rest is used
   for training and cross-validation.
 - **Hyperparameters:** `n_estimators`, `max_depth`, `max_features`, `min_samples_split`,
   `min_samples_leaf`, plus the number of cross-validation folds.
 
 - **Model name** (when training): shown in the Classify page and used as the file name
-  `models/<name>.joblib`. It defaults to `image_model` plus date and time. An existing file is
-  never overwritten: the page asks for another name.
+  `models/<name>.joblib` (`.pt` for the road U-Net). It defaults to `image_model`, `window_model` or
+  `road_unet` plus date and time. An existing file is never overwritten: the page asks for another name.
 
 The page shows each stage's progress, a live log, the validation ranking and the trained model's
-test scores. **Use in classifier** loads the new model into the Classify page.
+test scores. **Use in classifier** loads the new model into the Classify page (for the road
+U-Net: its road layer).
 
 **Choosing models on the Classify page:** the *Models* card at the top has one list for
 whole-image models and one for labelled window models. It lists every model in `models/`. Picking one loads it immediately. The name of the model in use is shown in each

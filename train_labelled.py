@@ -105,11 +105,16 @@ def predict_windows(bundle, img):
 
 
 def train(labels_csv=OUT_CSV, cv_csv=PROJECT_DIR / "cv_results_labelled.csv", features_csv=FEATURES_CSV,
-         out_png=PROJECT_DIR / "labelled_results.png", out_model="labelled_window_model"):
+         out_png=PROJECT_DIR / "labelled_results.png", out_model="labelled_window_model", params=None, cv_score=None):
+    """params (the web app's Train page): use these instead of the best of cv_csv; cv_score: their CV macro-F1."""
     out_model = model_file(out_model)
-    cv = pd.read_csv(cv_csv)
-    best = ast.literal_eval(cv.loc[cv.rank_test_score.idxmin(), "params"])  # rank 1
-    best["min_samples_leaf"] = MIN_LEAF
+    if params is None:
+        cv = pd.read_csv(cv_csv)
+        best = ast.literal_eval(cv.loc[cv.rank_test_score.idxmin(), "params"])  # rank 1
+        best["min_samples_leaf"] = MIN_LEAF
+        cv_score = cv.mean_test_score.max()
+    else:
+        best = dict(params)
     # All windows (dropped ones too) so every window has its full neighbourhood; only used ones train or score.
     used, X1, y, w, scaler, km = load_labelled(labels_csv, features_csv, with_dropped=True)
     assert (used.groupby("file").size() == 49).all(), "every image needs all 49 windows"
@@ -155,7 +160,7 @@ def train(labels_csv=OUT_CSV, cv_csv=PROJECT_DIR / "cv_results_labelled.csv", fe
     P = water_gate(rf.predict_proba(X_test), dec.predict_proba(X2[te]), rf.classes_, dec.classes_, dry[te])
     pred = rf.classes_[P.argmax(1)]
     src_tr, src_te = used.source[tr].value_counts(), used.source[te].value_counts()
-    metrics = {"cv_macro_f1": cv.mean_test_score.max(),
+    metrics = {"cv_macro_f1": cv_score,
                "window_accuracy": accuracy_score(y_test, pred),
                "window_macro_f1": f1_score(y_test, pred, average="macro"),
                "window_log_loss": log_loss(y_test, P, labels=rf.classes_),
@@ -170,7 +175,8 @@ def train(labels_csv=OUT_CSV, cv_csv=PROJECT_DIR / "cv_results_labelled.csv", fe
           f"({src_tr.get('human', 0)} yours ×{HUMAN_WEIGHT}, {src_tr.get('auto', 0)} relabelled by the forest)")
     print(f"  Test windows    : {te.sum()} from {used.file[te].nunique()} other images "
           f"({src_te.get('human', 0)} yours, {src_te.get('auto', 0)} relabelled by the forest)")
-    print(f"  CV macro-F1     : {metrics['cv_macro_f1']:.4f}  (folds grouped by image)")
+    if cv_score is not None:
+        print(f"  CV macro-F1     : {cv_score:.4f}  (folds grouped by image)")
     print(f"  Test accuracy   : {metrics['window_accuracy']:.2%}")
     print(f"  Test macro-F1   : {metrics['window_macro_f1']:.4f}")
     print(f"  Test log loss   : {metrics['window_log_loss']:.4f}")
@@ -226,7 +232,7 @@ def train(labels_csv=OUT_CSV, cv_csv=PROJECT_DIR / "cv_results_labelled.csv", fe
     fig.savefig(out_png, dpi=150)
     print(f"Saved {out_png}")
     plt.show()
-    return rf
+    return bundle
 
 
 if __name__ == "__main__":

@@ -31,7 +31,7 @@ matplotlib.use("Agg")  # labelling runs in a thread: its figures are saved, neve
 import labeller
 import label_windows as labelling
 import trainer
-from prepare import B, BANDS, PROJECT_DIR, data_root, features, features_batch, find_root, model_file, save_data_root
+from prepare import B, BANDS, PROCESSED_DIR, PROJECT_DIR, data_root, features, features_batch, find_root, model_file, save_data_root
 from train_labelled import predict_windows
 
 
@@ -89,12 +89,23 @@ try:
 except ImportError:
     torch = None
 ROAD_PATH = MODELS_DIR / "road_unet.pt"
-rbundle = torch.load(ROAD_PATH, weights_only=True) if torch and ROAD_PATH.exists() else None
+ROAD_NPZ = PROCESSED_DIR / "road_masks.npz"  # road_masks.py's output: the U-Net's training targets
+rbundle = ROAD_INFO = None
+
+
+def use_road(path):
+    """Load a road U-Net file (weights only: no code is unpickled) into the classifier."""
+    global rbundle, ROAD_INFO
+    rbundle = torch.load(path, weights_only=True)
+    ROAD_INFO = {"name": Path(path).stem, "params": sum(t.numel() for k, t in rbundle["state"].items()
+                                                         if t.dtype.is_floating_point and "running" not in k)}
+
+
+if torch and ROAD_PATH.exists():
+    use_road(ROAD_PATH)
 ROAD_NOTE = ("" if rbundle else
              "The road model needs PyTorch: run <code>uv sync --group roads</code>, then restart the app." if not torch else
-             "No road model: build one with <code>road_masks.py</code> and <code>train_roads.py</code> (see README).")
-ROAD_INFO = {"name": ROAD_PATH.stem, "params": sum(t.numel() for t in rbundle["state"].values() if t.dtype.is_floating_point)
-             - sum(t.numel() for k, t in rbundle["state"].items() if "running" in k)} if rbundle else None
+             "No road model: train one on <a href=\"/train\">Train &amp; validate</a> (see README).")
 ROAD_RGBA = (229, 57, 53, 140)  # red at ~55% opacity: the tile stays visible under the road
 
 # Conventional land-cover hues (water blue, forest green, ...), labelled everywhere, never color alone.
@@ -326,44 +337,78 @@ def number(form, name, lo, hi, label):
     return v
 
 
+APPROACHES = {"image": ("image_model", ".joblib"), "window": ("window_model", ".joblib"), "road": ("road_unet", ".pt")}
+WINDOW_HYPER = {"n_estimators": "100, 200", "max_depth": "None, 40", "min_samples_leaf": "8"}  # max_features stays sqrt
+ROAD_EPOCHS = 30
+
+
+def train_blocker(approach):
+    """Why an approach can't be trained here, or None."""
+    if approach == "window":
+        missing = [f for f in (labelling.FEATURES_CSV, labelling.OUT_CSV, labelling.features_path(labelling.OUT_CSV))
+                   if not f.exists()]
+        if missing:
+            return ("Missing " + ", ".join(f.name for f in missing) + ": build window_features.csv with prepare_windows.py, "
+                    "then label the windows on the Label windows page (see README).")
+    if approach == "road":
+        if not torch:
+            return "Needs PyTorch: run uv sync --group roads, then restart the app with uv run --group roads app.py."
+        if not ROAD_NPZ.exists():
+            return f"Missing {ROAD_NPZ.name}: build it with road_masks.py (needs a free ohsome API key, see README)."
+    return None
+
+
 def parse_form(form):
     """Validate the training form -> job config, or raise ValueError with a message for the user."""
-    mode = form.get("mode")
+    approach = form.get("approach", "image")
+    if approach not in APPROACHES:
+        raise ValueError("Choose an approach.")
+    if blocker := train_blocker(approach):
+        raise ValueError(blocker)
+    prefix, ext = APPROACHES[approach]
+    mode = "train" if approach == "road" else form.get("mode")
     if mode not in ("train", "validate", "both"):
         raise ValueError("Choose a mode.")
     try:
         root = find_root(form.get("root", "").strip() or data_root())
+        if approach != "image" and root.resolve() != find_root(data_root()).resolve():
+            raise ValueError("This approach reads the default dataset folder: press Save as default first.")
     except FileNotFoundError as e:
         raise ValueError(str(e))
+    name = form.get("model_name", "").strip() or time.strftime(prefix + "_%Y%m%d-%H%M%S")
+    if not re.fullmatch(r"[A-Za-z0-9](?:[\w\-. ]{0,78}[\w\-])?", name):
+        raise ValueError("Model name: up to 80 letters, digits, spaces, - _ . (start with a letter or digit).")
+    if mode != "validate" and (MODELS_DIR / f"{name}{ext}").exists():
+        raise ValueError(f"{name}{ext} already exists in models/; choose another name.")
+    if approach == "road":
+        return {"approach": approach, "name": name, "epochs": int(number(form, "epochs", 1, 200, "Epochs"))}
     grid = {}
-    for name, (label, _, allowed) in HYPER.items():
-        parts = [p.strip() for p in form.get(name, "").split(",") if p.strip()]
+    for hp, (label, _, allowed) in HYPER.items():
+        if approach == "window" and hp not in WINDOW_HYPER:
+            continue
+        parts = [p.strip() for p in form.get(hp, "").split(",") if p.strip()]
         try:
-            values = list(dict.fromkeys(parse_value(name, p) for p in parts))  # drop duplicates
+            values = list(dict.fromkeys(parse_value(hp, p) for p in parts))  # drop duplicates
         except ValueError:
             raise ValueError(f"{label}: use {allowed}.")
         if not values:
             raise ValueError(f"{label}: enter a value.")
         if mode == "train" and len(values) > 1:
             raise ValueError(f"{label}: train only needs exactly one value.")
-        grid[name] = values
-    name = form.get("model_name", "").strip() or time.strftime("image_model_%Y%m%d-%H%M%S")
-    if not re.fullmatch(r"[A-Za-z0-9](?:[\w\-. ]{0,78}[\w\-])?", name):
-        raise ValueError("Model name: up to 80 letters, digits, spaces, - _ . (start with a letter or digit).")
-
-    if mode != "validate" and (MODELS_DIR / f"{name}.joblib").exists():
-        raise ValueError(f"{name}.joblib already exists in models/; choose another name.")
-    return {"mode": mode, "root": root, "grid": grid,
-            "name": name,
-            "frac": number(form, "data_pct", 1, 100, "Data share") / 100,
-            "test_size": number(form, "test_pct", 5, 50, "Test share") / 100,
-            "folds": int(number(form, "folds", 2, 10, "Folds"))}
+        grid[hp] = values
+    cfg = {"approach": approach, "mode": mode, "root": root, "grid": grid, "name": name,
+           "folds": int(number(form, "folds", 2, 10, "Folds"))}
+    if approach == "image":  # windows keep the split of their labels
+        cfg |= {"frac": number(form, "data_pct", 1, 100, "Data share") / 100,
+                "test_size": number(form, "test_pct", 5, 50, "Test share") / 100}
+    return cfg
 
 
 @app.route("/train")
 def train_page():
     return render_template_string(TRAIN_PAGE, page="train", hyper=HYPER, root=data_root(), out_dir=MODELS_DIR,
-                                  max_candidates=trainer.MAX_CANDIDATES)
+                                  max_candidates=trainer.MAX_CANDIDATES, window_hyper=WINDOW_HYPER, epochs=ROAD_EPOCHS,
+                                  blockers={a: train_blocker(a) for a in APPROACHES})
 
 
 @app.post("/train/start")
@@ -402,7 +447,11 @@ def known_model(path):
 @app.post("/train/use")
 def train_use():
     """Swap a model trained on this page into the classifier."""
-    info = known_model(str(Path(request.form.get("path", "")).resolve()))
+    path = Path(request.form.get("path", "")).resolve()
+    if path.suffix == ".pt" and path.parent == MODELS_DIR and path.is_file() and torch:
+        use_road(path)
+        return jsonify(ok=True)
+    info = known_model(str(path))
     if not info:
         return jsonify(error="Unknown model file."), 400
     use_model(info["kind"], info["path"])
@@ -788,6 +837,7 @@ if (tile && legend) {
 </body></html>"""
 
 JOB_CSS = """<style>
+[hidden]{display:none!important}
 .train{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,520px);align-items:start}
 .form{padding:36px 40px 48px;border-right:1px solid var(--rule)}
 .form h1{font:700 26px/1.15 var(--narrow);margin:4px 0 8px}.lede{color:var(--collar);max-width:62ch;margin-bottom:28px}
@@ -834,30 +884,45 @@ TRAIN_PAGE = """<!doctype html>
 <main class="train">
 <form id="f" class="form" novalidate>
 <h1>Train &amp; validate</h1>
-<p class="lede">Train or cross-validate whole-image Random Forest models in the background. Models are saved to <code>models/</code>; an existing model is never overwritten. The labelled window model is built with <code>label_windows.py</code> and <code>train_labelled.py</code>.</p>
-<fieldset><legend class="caps">Mode</legend>
+<p class="lede">Train or cross-validate models in the background. Models are saved to <code>models/</code>; an existing model is never overwritten.</p>
+<fieldset><legend class="caps">Approach</legend>
+<div class="opts"><label><input type="radio" name="approach" value="image" checked>1 · Whole image</label>
+<label><input type="radio" name="approach" value="window"{% if blockers.window %} disabled{% endif %}>2 · Labelled windows</label>
+<label><input type="radio" name="approach" value="road"{% if blockers.road %} disabled{% endif %}>3 · Road U-Net</label></div>
+<p class="muted small" data-for="image">Random Forest on 73 statistics of each whole tile.</p>
+<p class="muted small" data-for="window">Random Forest on 16 × 16 px windows, with the labels made on <a href="/label">Label windows</a> and their 80/20 split by image. Loading the windows takes 1–5 minutes, a training with 100 trees about 6.</p>
+<p class="muted small" data-for="road">U-Net trained on the OpenStreetMap road masks (<code>road_masks.npz</code>), with a validation share for the best epoch and the threshold. About 90 s per epoch on CPU.</p>
+{% for a, why in blockers.items() if why %}<p class="err small">{{ {"window": "Labelled windows", "road": "Road U-Net"}[a] }}: {{ why }}</p>{% endfor %}</fieldset>
+<fieldset id="modeset"><legend class="caps">Mode</legend>
 <div class="opts"><label><input type="radio" name="mode" value="train">Train only</label>
 <label><input type="radio" name="mode" value="validate">Validate only</label>
-<label><input type="radio" name="mode" value="both" checked>Validate, then train the best</label></div></fieldset>
+<label><input type="radio" name="mode" value="both" checked>Validate, then train the best</label></div>
+<p class="muted small" data-for="image"><b>Validation</b> compares hyperparameter combinations without touching the test images: the training images are split into folds (each class equally represented), each combination is trained on all folds but one and scored on the one left out, in turn, and its score is the mean macro-F1. The best combination is then trained on all training images and scored once on the test images.</p>
+<p class="muted small" data-for="window"><b>Validation</b> compares hyperparameter combinations on the training images only (the 20% test images stay unseen): folds are made by image, so the overlapping windows of one tile never sit on both sides, and each combination's score is the mean window macro-F1 over the folds. To keep it fast it uses 8 random windows per image plus all your labels, and a single forest on each window's own features, without the water context and River/SeaLake steps of the final model, so its scores run a little below the test scores.</p></fieldset>
 <fieldset><legend class="caps">Data</legend>
 <div class="field"><label for="root">Dataset folder</label><input type="text" id="root" name="root" value="{{ root }}" spellcheck="false">
-<span class="hint">EuroSAT_MS folder with one subfolder per class. The default is used here and by the scripts when no folder is given.
+<span class="hint">EuroSAT_MS folder with one subfolder per class. The default is used here and by the scripts when no folder is given; labelled windows and the road U-Net always read the default.
 <span class="savedef"><button type="button" class="btn ghost sm" id="savedef">Save as default</button><span id="savedefmsg" role="status"></span></span></span></div>
-<div class="field"><label for="data_pct">Data used (%)</label><input type="number" id="data_pct" name="data_pct" value="30" min="1" max="100">
+<div class="field" data-for="image"><label for="data_pct">Data used (%)</label><input type="number" id="data_pct" name="data_pct" value="30" min="1" max="100">
 <span class="hint">Share of the images in every class to use at all</span></div>
-<div class="field"><label for="test_pct">Test share (%)</label><input type="number" id="test_pct" name="test_pct" value="20" min="5" max="50">
+<div class="field" data-for="image"><label for="test_pct">Test share (%)</label><input type="number" id="test_pct" name="test_pct" value="20" min="5" max="50">
 <span class="hint" id="splitinfo"></span></div>
 <div class="field" id="foldsrow"><label for="folds">Cross-validation folds</label><input type="number" id="folds" name="folds" value="5" min="2" max="10">
 <span class="hint">Training data is split into this many folds; each candidate is trained this many times</span></div></fieldset>
-<fieldset><legend class="caps">Hyperparameters</legend>
+<fieldset id="hyperset"><legend class="caps">Hyperparameters</legend>
 <p class="muted small" id="hyperhint" style="margin-bottom:6px"></p>
 {% for name, (label, default, allowed) in hyper.items() %}
-<div class="field"><label for="{{ name }}">{{ label }}<code>{{ name }}</code></label>
-<input type="text" id="{{ name }}" name="{{ name }}" value="{{ default }}" class="hp" spellcheck="false">
-<span class="hint">{{ allowed }}</span></div>{% endfor %}</fieldset>
+<div class="field" data-hp="{{ name }}"><label for="{{ name }}">{{ label }}<code>{{ name }}</code></label>
+<input type="text" id="{{ name }}" name="{{ name }}" value="{{ default }}" class="hp" data-default="{{ default }}" spellcheck="false">
+<span class="hint">{{ allowed }}</span></div>{% endfor %}
+<p class="muted small" data-for="window">Features tried per split stay at <code>sqrt</code>. Leaves under 8 samples make the saved model too big; it is refitted with larger leaves until it fits under 90 MB.</p></fieldset>
+<fieldset data-for="road"><legend class="caps">Training</legend>
+<div class="field"><label for="epochs">Epochs</label><input type="number" id="epochs" name="epochs" value="{{ epochs }}" min="1" max="200">
+<span class="hint">Passes over the training tiles; the epoch with the lowest validation loss is kept</span></div>
+<p class="muted small"><b>Validation</b> is built into every run, with no hyperparameter search: 10% of the training tiles are held out. After each epoch the U-Net is scored on them, and the epoch with the lowest loss is kept; the road threshold is then the one with the best F1 (within 1 px) on those tiles. The test tiles are scored once, at the end.</p></fieldset>
 <fieldset class="trainonly"><legend class="caps">Output</legend>
 <div class="field"><label for="model_name">Model name</label><input type="text" id="model_name" name="model_name" maxlength="80" placeholder="e.g. image_30pct_200trees" spellcheck="false">
-<span class="hint">Shown on the Classify page and used as the file name; empty = image_model + date and time</span></div>
+<span class="hint" id="namehint"></span></div>
 <div class="field"><span>Saved to</span><code style="justify-self:start;overflow-wrap:anywhere">{{ out_dir }}</code></div></fieldset>
 <div class="actions"><button type="submit" class="btn" id="go">Start</button><span id="cands"></span>
 <p class="err small" id="formerr" role="alert" style="flex-basis:100%"></p></div>
@@ -883,19 +948,30 @@ const $ = id => document.getElementById(id);
 const f = $("f");
 let timer = null, modelPath = null;
 
-function mode() { return f.mode.value; }
+const WINDOW_HP = {{ window_hyper|tojson }}, PREFIX = {image: "image_model", window: "window_model", road: "road_unet"};
+function approach() { return f.approach.value; }
+function mode() { return approach() === "road" ? "train" : f.mode.value; }
 function refresh() {
-  const t = Math.min(50, Math.max(5, +$("test_pct").value || 20));
+  const a = approach(), t = Math.min(50, Math.max(5, +$("test_pct").value || 20));
+  document.querySelectorAll("[data-for]").forEach(e => e.hidden = e.dataset.for !== a);
+  document.querySelectorAll("[data-hp]").forEach(e => e.hidden = a === "window" && !(e.dataset.hp in WINDOW_HP));
+  $("modeset").hidden = $("hyperset").hidden = a === "road";
   $("splitinfo").textContent = `Train ${100 - t}% · test ${t}% of the data used`;
   const train = mode() === "train";
   $("foldsrow").hidden = train;
   document.querySelectorAll(".trainonly").forEach(e => e.hidden = mode() === "validate");
   $("hyperhint").textContent = train ? "Train only: one value per hyperparameter."
     : "Validation: comma-separated values; every combination is cross-validated.";
-  const n = [...document.querySelectorAll(".hp")].reduce((a, i) => a * Math.max(1, i.value.split(",").filter(s => s.trim()).length), 1);
+  $("namehint").textContent = `Shown on the Classify page and used as the file name; empty = ${PREFIX[a]} + date and time`;
+  const n = [...document.querySelectorAll("[data-hp]:not([hidden]) .hp")].reduce((a, i) => a * Math.max(1, i.value.split(",").filter(s => s.trim()).length), 1);
   $("cands").textContent = train ? "" : `${n} combination${n === 1 ? "" : "s"} × ${$("folds").value} folds = ${n * $("folds").value} fits · limit {{ max_candidates }} combinations`;
 }
-f.addEventListener("input", refresh); refresh();
+f.addEventListener("input", refresh);
+document.querySelectorAll("[name=approach]").forEach(r => r.addEventListener("change", () => {  // each approach starts from its own defaults
+  document.querySelectorAll(".hp").forEach(i => i.value = approach() === "window" && i.id in WINDOW_HP ? WINDOW_HP[i.id] : i.dataset.default);
+  refresh();
+}));
+refresh();
 
 f.addEventListener("submit", async e => {
   e.preventDefault(); $("formerr").textContent = "";
@@ -906,7 +982,6 @@ f.addEventListener("submit", async e => {
 });
 
 function row(cells) { const tr = document.createElement("tr"); cells.forEach((c, i) => { const td = document.createElement("td"); td.textContent = c; if (i && i === cells.length - 1) td.className = "num"; tr.append(td); }); return tr; }
-const pct = v => (v * 100).toFixed(1) + "%";
 const LABEL = {idle: "Idle", queued: "Queued", running: "Running", done: "Done", failed: "Failed"};
 
 async function poll() {
@@ -926,12 +1001,7 @@ async function poll() {
   if (s.cv) $("cvbody").replaceChildren(...s.cv.map(r => row([r.rank, r.params, `${r.mean.toFixed(4)} ± ${r.std.toFixed(4)}`])));
   $("modelcard").hidden = !s.model;
   if (s.model) {
-    const m = s.model.metrics, rows = [["Name", s.model.name],
-      ...Object.entries(s.model.params).map(([k, v]) => [k, v === null ? "None" : v])];
-    if (m.cv_macro_f1 != null) rows.push(["Cross-validation macro-F1", m.cv_macro_f1.toFixed(4)]);
-    rows.push(["Test accuracy", pct(m.test_accuracy)], ["Test macro-F1", m.test_macro_f1.toFixed(4)]);
-    rows.push(["Train / test rows", `${m.n_train} / ${m.n_test}`], ["Saved to", s.model.path]);
-    $("mtable").replaceChildren(...rows.map(row));
+    $("mtable").replaceChildren(...s.model.rows.map(row));
     if (modelPath !== s.model.path) { modelPath = s.model.path; $("usemsg").textContent = ""; }
   }
   if (s.running) timer = setTimeout(poll, 1000);

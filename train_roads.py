@@ -222,7 +222,7 @@ def train(epochs=EPOCHS, out_model="road_unet", out_png="road_results.png"):
     fig.tight_layout()
     fig.savefig(out_png, dpi=130)
     print(f"Saved {out_png}")
-    return net
+    return path
 
 
 if __name__ == "__main__":

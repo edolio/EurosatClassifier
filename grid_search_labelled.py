@@ -27,7 +27,7 @@ CV_PER_IMAGE = 8  # windows per image used in the search (all human-labelled one
 
 
 def run(labels_csv=OUT_CSV, features_csv=FEATURES_CSV, param_grid=PARAM_GRID,
-        out_csv=PROJECT_DIR / "cv_results_labelled.csv"):
+        out_csv=PROJECT_DIR / "cv_results_labelled.csv", folds=5):
     used, X, y, w, _, _ = load_labelled(labels_csv, features_csv)
     train = (used.split == "train").to_numpy()  # test images stay unseen until train_labelled.py
     used, X, y, w = used[train].reset_index(drop=True), X[train], y[train], w[train]
@@ -39,7 +39,7 @@ def run(labels_csv=OUT_CSV, features_csv=FEATURES_CSV, param_grid=PARAM_GRID,
     search = GridSearchCV(
         RandomForestClassifier(max_features="sqrt", random_state=42),
         param_grid,
-        cv=StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42),  # windows of one image stay together
+        cv=StratifiedGroupKFold(n_splits=folds, shuffle=True, random_state=42),  # windows of one image stay together
         scoring="f1_macro",
         n_jobs=-1,
         verbose=1,
